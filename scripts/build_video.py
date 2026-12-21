@@ -32,9 +32,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fonts import ass_family, find_font, find_font_bold  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-W, H, FPS = 1920, 1080, 30
-XFADE = 0.5
+# 画面尺寸是模块级变量，main() 会根据 --aspect 在 16:9 与 9:16 之间切换
+W, H = 1920, 1080
 CARD_W, CARD_H = 3840, 2160
+FPS = 30
+XFADE = 0.5
 
 FONT_REG = find_font()
 FONT_BOLD = find_font_bold() or FONT_REG
@@ -182,43 +184,84 @@ def _fit_font(text: str, path: str | None, start_size: int, min_size: int, max_w
 def make_cards(story: dict, index: dict, stats: dict, cards_dir: str) -> tuple[str, str]:
     os.makedirs(cards_dir, exist_ok=True)
     S = 2  # 4K 画布，字号 = 1080p 设计值的 2 倍
+    cx = CARD_W // 2
+    portrait = CARD_H > CARD_W
+    title_path = os.path.join(cards_dir, "card_title.png")
+    outro_path = os.path.join(cards_dir, "card_outro.png")
 
-    # ---- 片头
+    if not portrait:
+        # ---- 片头（16:9，设计画布 1920x1080）
+        tc = story["title_card"]
+        bg = _cover_bg(os.path.join(ROOT, index[tc["bg"]]["path"]), 10, 0.50)
+        bg = _gradient_overlay(bg, 150, 200)
+        d = ImageDraw.Draw(bg, "RGBA")
+        _shadow_text(d, (cx, 720), tc["kicker"].format(**stats), load_font(FONT_BOLD, 44 * S), GOLD)
+        title = tc["title"].format(**stats)
+        _shadow_text(d, (cx, 830), title, _fit_font(title, FONT_BOLD, 136 * S, 72 * S, CARD_W - 360), (255, 255, 255), shadow=(0, 8))
+        _shadow_text(d, (cx, 1150), tc["subtitle"].format(**stats), load_font(FONT_REG, 58 * S), (238, 238, 238))
+        d.rounded_rectangle([cx - 80 * S, 1310, cx + 80 * S, 1310 + 5 * S], radius=3, fill=GOLD)
+        _shadow_text(d, (cx, 1390), tc["footer"].format(**stats), load_font(FONT_REG, 42 * S), (220, 220, 220))
+        bg.save(title_path)
+
+        # ---- 片尾
+        oc = story["outro_card"]
+        bg = _cover_bg(os.path.join(ROOT, index[oc["bg"]]["path"]), 12, 0.36)
+        bg = _gradient_overlay(bg, 170, 215)
+        d = ImageDraw.Draw(bg, "RGBA")
+        _shadow_text(d, (cx, 430), oc["kicker"].format(**stats), load_font(FONT_BOLD, 40 * S), GOLD)
+        heading = oc["title"].format(**stats)
+        _shadow_text(d, (cx, 530), heading, _fit_font(heading, FONT_BOLD, 112 * S, 64 * S, CARD_W - 360), (255, 255, 255), shadow=(0, 8))
+        _shadow_text(d, (cx, 840), oc["subtitle"].format(**stats), load_font(FONT_REG, 46 * S), (228, 228, 228))
+        stats_list = oc.get("stats") or []
+        n = len(stats_list)
+        if n:
+            col_w = min(760, (CARD_W - 320) // n)
+            x0 = cx - col_w * (n - 1) // 2
+            for i, (val, lab) in enumerate(stats_list):
+                px = x0 + i * col_w
+                v = val.format(**stats)
+                f = _fit_font(v, FONT_BOLD, 108 * S, 56 * S, col_w - 60)
+                _shadow_text(d, (px, 1100), v, f, GOLD, shadow=(0, 5))
+                _shadow_text(d, (px, 1345), lab.format(**stats), load_font(FONT_REG, 38 * S), (225, 225, 225))
+        _shadow_text(d, (cx, 1930), oc["footer"].format(**stats), load_font(FONT_REG, 38 * S), (200, 200, 200))
+        bg.save(outro_path)
+        return title_path, outro_path
+
+    # ---- 竖屏（9:16，设计画布 1080x1920，坐标以设计px × S 写入 2160x3840）
     tc = story["title_card"]
     bg = _cover_bg(os.path.join(ROOT, index[tc["bg"]]["path"]), 10, 0.50)
-    bg = _gradient_overlay(bg, 150, 200)
+    bg = _gradient_overlay(bg, 150, 205)
     d = ImageDraw.Draw(bg, "RGBA")
-    _shadow_text(d, (CARD_W // 2, 720), tc["kicker"].format(**stats), load_font(FONT_BOLD, 44 * S), GOLD)
+    _shadow_text(d, (cx, 760 * S), tc["kicker"].format(**stats), load_font(FONT_BOLD, 36 * S), GOLD)
     title = tc["title"].format(**stats)
-    _shadow_text(d, (CARD_W // 2, 830), title, _fit_font(title, FONT_BOLD, 136 * S, 72 * S, CARD_W - 360), (255, 255, 255), shadow=(0, 8))
-    _shadow_text(d, (CARD_W // 2, 1150), tc["subtitle"].format(**stats), load_font(FONT_REG, 58 * S), (238, 238, 238))
-    d.rounded_rectangle([CARD_W // 2 - 80 * S, 1310, CARD_W // 2 + 80 * S, 1310 + 5 * S], radius=3, fill=GOLD)
-    _shadow_text(d, (CARD_W // 2, 1390), tc["footer"].format(**stats), load_font(FONT_REG, 42 * S), (220, 220, 220))
-    title_path = os.path.join(cards_dir, "card_title.png")
+    _shadow_text(d, (cx, 830 * S), title, _fit_font(title, FONT_BOLD, 100 * S, 56 * S, CARD_W - 200 * S), (255, 255, 255), shadow=(0, 8))
+    _shadow_text(d, (cx, 945 * S), tc["subtitle"].format(**stats), load_font(FONT_REG, 44 * S), (238, 238, 238))
+    d.rounded_rectangle([cx - 70 * S, 1015 * S, cx + 70 * S, 1015 * S + 5 * S], radius=3, fill=GOLD)
+    _shadow_text(d, (cx, 1055 * S), tc["footer"].format(**stats), load_font(FONT_REG, 34 * S), (220, 220, 220))
     bg.save(title_path)
 
-    # ---- 片尾
     oc = story["outro_card"]
     bg = _cover_bg(os.path.join(ROOT, index[oc["bg"]]["path"]), 12, 0.36)
     bg = _gradient_overlay(bg, 170, 215)
     d = ImageDraw.Draw(bg, "RGBA")
-    _shadow_text(d, (CARD_W // 2, 430), oc["kicker"].format(**stats), load_font(FONT_BOLD, 40 * S), GOLD)
+    _shadow_text(d, (cx, 470 * S), oc["kicker"].format(**stats), load_font(FONT_BOLD, 34 * S), GOLD)
     heading = oc["title"].format(**stats)
-    _shadow_text(d, (CARD_W // 2, 530), heading, _fit_font(heading, FONT_BOLD, 112 * S, 64 * S, CARD_W - 360), (255, 255, 255), shadow=(0, 8))
-    _shadow_text(d, (CARD_W // 2, 840), oc["subtitle"].format(**stats), load_font(FONT_REG, 46 * S), (228, 228, 228))
+    _shadow_text(d, (cx, 540 * S), heading, _fit_font(heading, FONT_BOLD, 84 * S, 52 * S, CARD_W - 180 * S), (255, 255, 255), shadow=(0, 8))
+    _shadow_text(d, (cx, 720 * S), oc["subtitle"].format(**stats), load_font(FONT_REG, 36 * S), (228, 228, 228))
     stats_list = oc.get("stats") or []
     n = len(stats_list)
     if n:
-        col_w = min(760, (CARD_W - 320) // n)
-        x0 = CARD_W // 2 - col_w * (n - 1) // 2
+        cols = 2 if n > 1 else 1
+        col_w = 470 * S
         for i, (val, lab) in enumerate(stats_list):
-            cx = x0 + i * col_w
+            r, c = divmod(i, cols)
+            row_n = min(cols, n - r * cols)
+            px = cx + int((c - (row_n - 1) / 2) * col_w)
             v = val.format(**stats)
-            f = _fit_font(v, FONT_BOLD, 108 * S, 56 * S, col_w - 60)
-            _shadow_text(d, (cx, 1100), v, f, GOLD, shadow=(0, 5))
-            _shadow_text(d, (cx, 1345), lab.format(**stats), load_font(FONT_REG, 38 * S), (225, 225, 225))
-    _shadow_text(d, (CARD_W // 2, 1930), oc["footer"].format(**stats), load_font(FONT_REG, 38 * S), (200, 200, 200))
-    outro_path = os.path.join(cards_dir, "card_outro.png")
+            f = _fit_font(v, FONT_BOLD, 76 * S, 44 * S, col_w - 60 * S)
+            _shadow_text(d, (px, (930 + r * 265) * S), v, f, GOLD, shadow=(0, 5))
+            _shadow_text(d, (px, (1040 + r * 265) * S), lab.format(**stats), load_font(FONT_REG, 30 * S), (225, 225, 225))
+    _shadow_text(d, (cx, 1815 * S), oc["footer"].format(**stats), load_font(FONT_REG, 30 * S), (200, 200, 200))
     bg.save(outro_path)
     return title_path, outro_path
 
@@ -409,19 +452,29 @@ def words_to_cues(text: str, words: list[dict], max_chars: int = 15) -> list[tup
 
 def make_ass(timeline: list[dict], out_path: str, total: float) -> None:
     fam = FONT_FAMILY
+    if H > W:  # 竖屏 9:16
+        styles = (
+            f"Style: Narration,{fam},56,&H00FFFFFF,&H000000FF,&H00141414,&H80000000,-1,0,0,0,100,100,1,0,1,3.4,1.4,2,60,60,170,1\n"
+            f"Style: NarrationCard,{fam},56,&H00FFFFFF,&H000000FF,&H00141414,&H80000000,-1,0,0,0,100,100,1,0,1,3.4,1.4,2,60,60,170,1\n"
+            f"Style: Label,{fam},34,&H00FFFFFF,&H000000FF,&H99141414,&H99141414,-1,0,0,0,100,100,2,0,3,11,0,7,44,40,60,1"
+        )
+    else:
+        styles = (
+            f"Style: Narration,{fam},60,&H00FFFFFF,&H000000FF,&H00141414,&H80000000,-1,0,0,0,100,100,1,0,1,3.4,1.4,2,90,90,72,1\n"
+            f"Style: NarrationCard,{fam},58,&H00FFFFFF,&H000000FF,&H00141414,&H80000000,-1,0,0,0,100,100,1,0,1,3.4,1.4,2,90,90,196,1\n"
+            f"Style: Label,{fam},36,&H00FFFFFF,&H000000FF,&H99141414,&H99141414,-1,0,0,0,100,100,2,0,3,11,0,7,54,40,46,1"
+        )
     header = f"""[Script Info]
 ScriptType: v4.00+
-PlayResX: 1920
-PlayResY: 1080
+PlayResX: {W}
+PlayResY: {H}
 WrapStyle: 2
 ScaledBorderAndShadow: yes
 YCbCr Matrix: TV.709
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Narration,{fam},60,&H00FFFFFF,&H000000FF,&H00141414,&H80000000,-1,0,0,0,100,100,1,0,1,3.4,1.4,2,90,90,72,1
-Style: NarrationCard,{fam},58,&H00FFFFFF,&H000000FF,&H00141414,&H80000000,-1,0,0,0,100,100,1,0,1,3.4,1.4,2,90,90,196,1
-Style: Label,{fam},36,&H00FFFFFF,&H000000FF,&H99141414,&H99141414,-1,0,0,0,100,100,2,0,3,11,0,7,54,40,46,1
+{styles}
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -454,16 +507,23 @@ def main() -> None:
     ap.add_argument("--force-tts", action="store_true")
     ap.add_argument("--skip-tts", action="store_true", help="只用缓存，缺了就报错")
     ap.add_argument("--bgm-volume", type=float, default=0.20)
+    ap.add_argument("--aspect", choices=["16:9", "9:16"], default="16:9",
+                    help="输出画幅：16:9 横屏（默认）或 9:16 竖屏")
     ap.add_argument("--reuse-scenes", action="store_true",
                     help="复用 build/<date>/video_only.mp4，只重做字幕/音频/混音（改文案后可配合 --force-tts）")
     args = ap.parse_args()
     day = args.date
 
+    global W, H, CARD_W, CARD_H
+    if args.aspect == "9:16":
+        W, H, CARD_W, CARD_H = 1080, 1920, 2160, 3840
+    variant = "" if args.aspect == "16:9" else "_" + args.aspect.replace(":", "x")
+
     if not shutil_ok():
         raise SystemExit("ffmpeg / ffprobe not found in PATH")
 
     data_dir = os.path.join(ROOT, "data", day)
-    build_dir = os.path.join(ROOT, "build", day)
+    build_dir = os.path.join(ROOT, "build", day + variant)
     out_dir = os.path.join(ROOT, "output", day)
     manifest = json.load(open(os.path.join(data_dir, "manifest.json"), encoding="utf-8"))
     story = json.load(open(os.path.join(data_dir, "storyboard.json"), encoding="utf-8"))
@@ -471,6 +531,16 @@ def main() -> None:
     for sub in ("tts", "seg", "scenes", "cards", "audio"):
         os.makedirs(os.path.join(build_dir, sub), exist_ok=True)
     os.makedirs(out_dir, exist_ok=True)
+    if variant:
+        # 竖屏与横屏共用同一份分镜和 TTS 文案：把默认 build/<date>/tts 的缓存拷过来，避免重复合成
+        base_tts = os.path.join(ROOT, "build", day, "tts")
+        if os.path.isdir(base_tts):
+            import shutil as _shutil
+
+            for name in os.listdir(base_tts):
+                dst = os.path.join(build_dir, "tts", name)
+                if not os.path.exists(dst):
+                    _shutil.copy2(os.path.join(base_tts, name), dst)
 
     # ---- 统计数字
     moments = manifest.get("moments") or []
@@ -625,7 +695,7 @@ def main() -> None:
 
     # ---- 最终合成
     print("[6/6] final mux")
-    out_mp4 = os.path.join(out_dir, f"今日视频_{day}.mp4")
+    out_mp4 = os.path.join(out_dir, f"今日视频{'' if args.aspect == '16:9' else '竖版'}_{day}.mp4")
     fc = (
         "[0:v]ass=subs.ass[v];"
         "[1:a]aresample=48000,volume=1.0[a1];"

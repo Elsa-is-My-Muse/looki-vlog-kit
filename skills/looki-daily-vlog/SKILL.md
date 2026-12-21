@@ -1,26 +1,32 @@
 ---
 name: looki-daily-vlog
-description: 把 Looki 穿戴设备记录的一天（时刻、照片、视频、日记、总结）做成带旁白、字幕、配乐的「今日 Vlog」，并生成一篇 Markdown 日记。Use when the user asks to turn Looki moments / recordings / lifelog into a daily vlog, recap video, or diary, or asks to run the looki-vlog-kit workflow.
+description: 把 Looki 穿戴设备记录的一天（时刻、照片、视频、日记、总结）做成带旁白、字幕、配乐的「今日 Vlog」（16:9 或 9:16），并生成 Markdown 日记 / 周记。Use when the user asks to turn Looki moments / recordings / lifelog into a daily vlog, recap video, or diary, or asks to run the looki-vlog-kit workflow.
 ---
 
 # Looki 今日 Vlog 工作流
 
 把某一天的 Looki 数据变成两样东西：
 
-1. `output/<date>/今日视频_<date>.mp4` —— 16:9 1080p，约 1.5–2.5 分钟，TTS 旁白 + 词级同步字幕 + 合成背景音乐 + 片头片尾卡片
+1. `output/<date>/今日视频_<date>.mp4`（竖屏 `今日视频竖版_<date>.mp4`）—— 1080p，约 1.5–2.5 分钟，TTS 旁白 + 词级同步字幕 + 合成背景音乐 + 片头片尾卡片
 2. `output/<date>/日记_<date>.md` —— 按时间线整理的 Markdown 日记
 
 整套流程在用户本机完成。**个人数据（`data/` `media/` `preview/` `build/` `output/`）只留在本地，绝不提交、绝不发布。**
 
 ## 前置条件
 
-- 仓库根目录有 `scripts/`（`fetch_day.py`、`contact_sheet.py`、`build_video.py`、`make_bgm.py`、`make_diary.py`、`looki_cli.py`、`fonts.py`）
+- 仓库根目录有 `scripts/`（`fetch_day.py`、`contact_sheet.py`、`analyze_media.py`、`auto_storyboard.py`、`build_video.py`、`make_bgm.py`、`make_diary.py`、`make_digest.py`、`pipeline.py`、`doctor.py`、`looki_cli.py`、`fonts.py`）
 - 已安装 Node.js ≥ 18、Python ≥ 3.10、`ffmpeg` / `ffprobe`；`pip install -r requirements.txt`
 - Looki CLI 已安装并登录（`looki auth status` 有输出即可）：
   - `npm install -g @looki-ai/cli`（或仓库内 `npm install`）
   - `looki config set base_url "https://open.looki.tech/"`
   - `looki login`
 - 依赖：`requests pillow numpy edge-tts`（edge-tts 需要联网；失败时 Windows 上会回退到 SAPI）
+- 可先跑 `python scripts/doctor.py` 自检
+
+## 两种运行模式
+
+- **智能体模式（推荐，质量更好）**：按下面第 1–7 步走，你看拼版、读分析、亲手挑镜头写旁白
+- **兜底模式**：`python scripts/pipeline.py --date <D>` 一条命令跑完；缺少 `storyboard.json` 时由 `auto_storyboard.py` 用分析分自动挑镜头、用时刻描述当旁白。用户只想快速看个成片时用这个
 
 ## 流程
 
@@ -48,6 +54,16 @@ python scripts/contact_sheet.py --date <D>
 产物 `preview/<D>/m<NN>_p<k>.jpg`（4×4 拼版，每格左上角是镜头编号，底部是类型/时长/时间）+ `preview/<D>/index.json`（`"m07-14"` → 文件路径）。
 
 **用图片查看工具逐张看拼版**——挑镜头靠眼睛，不要只凭标题猜。
+
+### 第 2.5 步：素材质量分析（本地、离线）
+
+```bash
+python scripts/analyze_media.py --date <D>
+```
+
+产出 `data/<D>/analysis.json`：每个文件有 `score`（0–1）、`flags`（`dark` / `overexposed` / `blurry` / `shaky` / `static` / `duplicate`）、`dup_group`、`sharpness`、`brightness`、`motion`，`ref` 与拼版编号一致（`m07-14`）。
+
+挑镜头时先看它：带 `duplicate` / `blurry` / `dark` / `overexposed` / `shaky` 标签的默认不选；同分时图片优先选 `sharpness` 高的。当然最终还是要看图确认。
 
 ### 第 3 步：写分镜 `data/<D>/storyboard.json`
 
@@ -104,6 +120,7 @@ python scripts/build_video.py --date <D>
 - 中间产物（分镜段、场景、卡片、`subs.ass`、`bgm.wav`）在 `build/<D>/`，成片在 `output/<D>/`
 - 默认参数可调：`--bgm-volume 0.2`、`--skip-tts`
 - 只改了旁白文案（未动分镜镜头）时可以加 `--reuse-scenes`，复用已渲染的 `video_only.mp4`，只重做字幕/配音/混音，省去几分钟的镜头渲染
+- 竖屏版：`python scripts/build_video.py --date <D> --aspect 9:16` → `output/<D>/今日视频竖版_<D>.mp4`；中间文件在 `build/<D>_9x16/`，会自动复用 `build/<D>/tts/` 的旁白缓存
 
 ### 第 5 步：抽帧自查
 
@@ -122,6 +139,14 @@ python scripts/make_diary.py --date <D>
 
 输出 `output/<D>/日记_<D>.md`：今日概览、时间线（每个时刻的时间/标题/描述/音频要点）、Looki 自带日记与每日总结、素材统计。可以用 `--out` 指定路径。
 
+用户要周记/月记时，把范围内的日期都拉取后汇总：
+
+```bash
+python scripts/make_digest.py --from-date <起> --to-date <止> --title 周记
+```
+
+输出 `output/digest/<起>_<止>.md`：总览、每日一览表、每日片段、日记摘录、素材统计。
+
 ### 第 7 步：交付与隐私检查
 
 - 告诉用户成片和日记的路径、时长、大小
@@ -139,3 +164,5 @@ python scripts/make_diary.py --date <D>
 | 素材不够铺满场景 | `allocate()` 会报「素材总时长不足」，减少该场景文案或增加镜头 |
 | 中文显示成方块 | 设 `LOOKI_FONT` / `LOOKI_FONT_BOLD`（字体文件）和 `LOOKI_FONT_FAMILY`（ASS 字体族名） |
 | edge-tts 403 / 超时 | `pip install -U edge-tts`；仍失败时 Windows 会自动回退 SAPI（Microsoft Huihui） |
+| 环境哪里没装好 | `python scripts/doctor.py` 会逐项检查并给出提示 |
+| 只想快速出片 | `python scripts/pipeline.py --date <D>`（自动兜底分镜）；要竖屏加 `--aspect 9:16` |

@@ -1,0 +1,36 @@
+# Changelog
+
+## v0.2.0
+
+### 新增
+
+- `scripts/pipeline.py` —— 一键流水线：拉取 → 缩略图 → 素材分析 → 分镜 → 视频 → 日记
+- `scripts/analyze_media.py` —— 本地素材质量分析（清晰度、亮度、过暗/过曝、视频晃动/静止、近似重复分组、综合评分），输出 `data/<date>/analysis.json`
+- `scripts/auto_storyboard.py` —— 没有 AI 时的兜底自动分镜：按分析分挑镜头，旁白取自时刻描述/音频摘要
+- `scripts/make_digest.py` —— 跨天汇总（周记/月记），合并多天 manifest 输出 Markdown
+- `scripts/doctor.py` —— 环境自检（Python、依赖、ffmpeg 滤镜、Node、Looki CLI 与登录状态、字体）
+- `build_video.py --aspect 9:16` —— 竖屏 1080×1920 输出（竖屏卡片布局、独立 build 目录、与横屏共享 TTS 缓存）
+- `build_video.py --reuse-scenes` —— 只重做字幕/音频/混音，复用已渲染的镜头
+- 字幕断行优化：短半句不单独成行，句中保留逗号/顿号
+- `tests/` 单元测试与 GitHub Actions CI（Ubuntu / Windows × Python 3.11 / 3.13）
+- `README.en.md`、`CONTRIBUTING.md`、`CHANGELOG.md`
+
+### 修复
+
+- 片尾统计数字在长文本时互相重叠（按列宽自动缩放字号）
+- 片头/片尾旁白字幕与卡片页脚重叠（新增 `NarrationCard` 样式）
+- 空 manifest 时脚本崩溃（给出明确报错）
+- `make_bgm.py` 输出目录不存在时失败
+- SKILL.md 抽帧示例缺 `mkdir -p build/check`
+
+## v0.1.0
+
+首次发布。
+
+- `fetch_day.py`：通过官方 Looki CLI 拉取某天时刻/文件/日记/总结并下载原始媒体，生成 `manifest.json`
+- `contact_sheet.py`：带编号的缩略图拼版，供 AI 或人挑镜头
+- `build_video.py`：分镜 → 1080p 成片（Ken Burns、交叉淡化、TTS 旁白、词级 ASS 字幕、片头片尾卡片、混音）
+- `make_bgm.py`：numpy 合成的背景音乐
+- `make_diary.py`：每日 Markdown 日记
+- `skills/looki-daily-vlog/SKILL.md`：给 Claude Code / Codex 等智能体的工作流
+- `docs/privacy.md`：隐私与分享前检查
