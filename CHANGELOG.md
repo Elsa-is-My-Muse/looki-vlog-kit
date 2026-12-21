@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.1
+
+### 画质
+
+- 图片 Ken Burns 不再用 ffmpeg `zoompan`（其内部缩放偏软）：改为逐帧 `scale`（lanczos, `eval=frame`）+ 逐帧 `crop` 窗口。同一帧清晰度实测 469 → 556（理论参考值 552）
+- 减少多代重编码损失：分镜段与场景合成 `-preset fast -crf 14`（原 veryfast/18），最终压制 `-preset slow -crf 17`（原 medium/19）
+
 ## v0.2.0
 
 ### 新增

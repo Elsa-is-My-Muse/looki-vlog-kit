@@ -269,28 +269,32 @@ def make_cards(story: dict, index: dict, stats: dict, cards_dir: str) -> tuple[s
 # ---------------------------------------------------------------- segment rendering
 
 def render_image_seg(img_path: str, out: str, dur: float, kb: str, card: bool = False) -> None:
-    N = max(int(round(dur * FPS)), 2)
-    x = "iw/2-(iw/zoom/2)"
-    y = "ih/2-(ih/zoom/2)"
+    """图片 Ken Burns：逐帧 lanczos 缩放 + 逐帧裁剪窗口。
+
+    比 ffmpeg zoompan 的内部缩放清晰得多（zoompan 是双线性级缩放，实测清晰度掉 15%+）。
+    """
+    D = max(dur, 0.04)
+    prog = f"min(t/{D:.3f},1)"
     amp = 0.05 if card else 0.10
-    if kb == "in":
-        z = f"1+{amp}*on/{N}"
-    elif kb == "out":
-        z = f"1.0+{amp}-{amp}*on/{N}"
+    x = f"(in_w-{W})/2"
+    y = f"(in_h-{H})/2"
+    if kb == "out":
+        z = f"1+{amp}-{amp}*{prog}"
     elif kb == "pan_r":
         z = "1.09"
-        x = f"(iw-iw/zoom)*on/{N}"
+        x = f"(in_w-{W})*{prog}"
     elif kb == "pan_l":
         z = "1.09"
-        x = f"(iw-iw/zoom)*(1-on/{N})"
-    else:
-        z = f"1+{amp}*on/{N}"
-    pre = f"scale={CARD_W}:{CARD_H}" if card else (
-        f"scale={CARD_W}:{CARD_H}:force_original_aspect_ratio=increase:flags=lanczos,crop={CARD_W}:{CARD_H}")
-    vf = f"{pre},zoompan=z='{z}':x='{x}':y='{y}':d=1:s={W}x{H}:fps={FPS},format=yuv420p"
+        x = f"(in_w-{W})*(1-{prog})"
+    else:  # "in" 或未知
+        z = f"1+{amp}*{prog}"
+    # 卡片 PNG 已经是目标画幅；普通素材先按目标比例居中裁切，再由 lanczos 逐帧缩放到 1920~2112 宽
+    pre = "" if card else f"crop=w='trunc(min(iw,ih*{W}/{H})/2)*2':h='trunc(min(ih,iw*{H}/{W})/2)*2',"
+    vf = (pre + f"scale=w='trunc({W}*({z})/2)*2':h='trunc({H}*({z})/2)*2':eval=frame:flags=lanczos,"
+          f"crop={W}:{H}:x='{x}':y='{y}',format=yuv420p")
     cmd = [
         "ffmpeg", "-y", "-loglevel", "error", "-loop", "1", "-framerate", str(FPS), "-t", f"{dur + 0.3:.3f}", "-i", img_path,
-        "-vf", vf, "-t", f"{dur:.3f}", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+        "-vf", vf, "-t", f"{dur:.3f}", "-an", "-c:v", "libx264", "-preset", "fast", "-crf", "14",
         "-pix_fmt", "yuv420p", "-r", str(FPS), out,
     ]
     run(cmd)
@@ -309,7 +313,7 @@ def render_video_seg(src: str, out: str, dur: float) -> None:
     vf += ",format=yuv420p"
     cmd = [
         "ffmpeg", "-y", "-loglevel", "error", "-ss", f"{ss:.3f}", "-t", f"{input_t + 0.05:.3f}", "-i", src,
-        "-vf", vf, "-t", f"{dur:.3f}", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+        "-vf", vf, "-t", f"{dur:.3f}", "-an", "-c:v", "libx264", "-preset", "fast", "-crf", "14",
         "-pix_fmt", "yuv420p", "-r", str(FPS), out,
     ]
     run(cmd)
@@ -320,7 +324,7 @@ def render_scene(segs: list[str], durs: list[float], T: float, out: str, fade_in
     if n == 1:
         vf = f"fade=t=in:st=0:d={fade_in:.2f},fade=t=out:st={max(T - fade_out, 0):.3f}:d={fade_out:.2f},format=yuv420p"
         run(["ffmpeg", "-y", "-loglevel", "error", "-i", segs[0], "-vf", vf, "-t", f"{T:.3f}", "-an",
-             "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS), out])
+             "-c:v", "libx264", "-preset", "fast", "-crf", "14", "-pix_fmt", "yuv420p", "-r", str(FPS), out])
         return
     cmd = ["ffmpeg", "-y", "-loglevel", "error"]
     for s in segs:
@@ -335,7 +339,7 @@ def render_scene(segs: list[str], durs: list[float], T: float, out: str, fade_in
         lab = nxt
     parts.append(f"[{lab}]fade=t=in:st=0:d={fade_in:.2f},fade=t=out:st={max(T - fade_out, 0):.3f}:d={fade_out:.2f},format=yuv420p[vout]")
     cmd += ["-filter_complex", ";".join(parts), "-map", "[vout]", "-t", f"{T:.3f}", "-an",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS), out]
+            "-c:v", "libx264", "-preset", "fast", "-crf", "14", "-pix_fmt", "yuv420p", "-r", str(FPS), out]
     run(cmd)
 
 
@@ -704,7 +708,7 @@ def main() -> None:
     )
     run(["ffmpeg", "-y", "-loglevel", "error", "-i", "video_only.mp4", "-i", "narration.wav", "-i", "bgm.wav",
          "-filter_complex", fc, "-map", "[v]", "-map", "[a]", "-t", f"{total:.3f}",
-         "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p", "-r", str(FPS),
+         "-c:v", "libx264", "-preset", "slow", "-crf", "17", "-pix_fmt", "yuv420p", "-r", str(FPS),
          "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", out_mp4], cwd=build_dir)
 
     size_mb = os.path.getsize(out_mp4) / 1e6
