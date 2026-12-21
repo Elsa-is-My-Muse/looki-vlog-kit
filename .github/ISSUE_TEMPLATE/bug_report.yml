@@ -1,0 +1,46 @@
+name: 🐛 Bug report
+description: Something in the scripts, skill or docs doesn't work as described.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy first:** don't paste real Looki data here — no real `manifest.json`, `audio_summary`, locations, media URLs, screenshots of your footage, or voice audio. Use the synthetic fixtures under `examples/demo/` or redact everything personal.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What did you expect vs. what actually happened? Paste the exact error output.
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command / storyboard snippet
+      description: The command you ran (and the relevant part of your `storyboard.json`, redacted).
+      render: shell
+  - type: dropdown
+    id: os
+    attributes:
+      label: OS
+      options:
+        - Windows
+        - Linux
+        - macOS
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Output of `python scripts/doctor.py` (or Python, ffmpeg, Looki CLI versions).
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I removed all personal data from logs and snippets
+          required: true
+        - label: I searched existing issues first
+          required: true

@@ -1,17 +1,94 @@
+<div align="center">
+
 # looki-vlog-kit
 
-把 Looki 穿戴设备记录的一天，自动剪成一条带旁白、字幕、配乐的「今日 Vlog」，再生成一篇 Markdown 日记。
+**把 Looki 穿戴设备记录的一天，自动剪成带旁白、字幕、配乐的今日 Vlog（16:9 / 9:16），顺手写好日记。**
 
-一套给 AI 智能体（Claude Code / Codex / 其他 coding agent）用的工作流 + 一组在本机跑的 Python 脚本：数据从官方 Looki CLI 取，剪辑用 ffmpeg，旁白用 edge-tts，素材全程留在本地。没有智能体也能跑：素材分析 + 自动分镜兜底，一条命令出片。
+数据从官方 Looki CLI 取，剪辑用 ffmpeg，旁白用 edge-tts，素材全程留在本地。<br>
+一套给 Claude Code / Codex 等 AI 智能体用的工作流 + 一组能单独跑的本地脚本；没有智能体时也能一条命令出片。
 
-> Turn a day of Looki moments into a narrated daily vlog (16:9 or 9:16, subtitles, music) and a Markdown diary — locally, driven by an AI agent skill. See [README.en.md](README.en.md).
+[中文](README.md) | [English](README.en.md)
+
+[![CI](https://github.com/Elsa-is-My-Muse/looki-vlog-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/Elsa-is-My-Muse/looki-vlog-kit/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Claude Code skill](https://img.shields.io/badge/Claude%20Code-skill-d97757)](skills/looki-daily-vlog/SKILL.md)
+[![Codex skill](https://img.shields.io/badge/Codex-skill-10a37f)](skills/looki-daily-vlog/SKILL.md)
+[![GitHub stars](https://img.shields.io/github/stars/Elsa-is-My-Muse/looki-vlog-kit?style=social)](https://github.com/Elsa-is-My-Muse/looki-vlog-kit/stargazers)
+
+[![demo](docs/demo.gif)](docs/demo.mp4)
+
+<sub>👆 合成 Demo（虚构插画素材，`python scripts/make_demo.py` 生成，42 秒）· <a href="docs/demo.mp4">看带旁白的完整 MP4</a></sub>
+
+</div>
+
+## 适合谁
+
+- **戴 Looki（L1 等）的人**：每天攒下一堆时刻和视频，想一条命令变成能回看的「今日回顾」，再配一篇 Markdown 日记
+- **玩 AI Agent 的人**：想看看 Claude Code / Codex 这类智能体如何接手「看素材 → 挑镜头 → 写旁白 → 渲染 → 自查」的完整剪辑工作流
+- **在意隐私的人**：不想把一天的生活视频传到任何云剪辑服务——除了旁白 TTS，全部处理都在本机
+
+## 30 秒先看效果（不需要 Looki 设备）
+
+只需要 Python ≥ 3.10 和 `ffmpeg`（在 PATH 里）。脚本会画几张虚构插画、造一份 demo 分镜、真实跑完整条渲染管线：
+
+```bash
+git clone https://github.com/Elsa-is-My-Muse/looki-vlog-kit.git
+cd looki-vlog-kit
+pip install -r requirements.txt
+python scripts/make_demo.py
+# -> output/2026-01-01/今日视频_2026-01-01.mp4   （同时刷新 docs/demo.gif 与 docs/demo.mp4）
+```
+
+## 接入真实的 Looki 数据
+
+前置：Node.js ≥ 18、Python ≥ 3.10、`ffmpeg` + `ffprobe`、一个 Looki 账号。
+
+```bash
+# 1. 官方 Looki CLI：安装并登录（浏览器打开终端给出的链接完成设备码授权）
+npm install -g @looki-ai/cli        # 或者仓库内：npm install
+looki config set base_url "https://open.looki.tech/"
+looki login
+
+# 2. Python 依赖 + 环境自检
+pip install -r requirements.txt
+python scripts/doctor.py
+
+# 3a. 一键流水线（没有 storyboard.json 时自动生成兜底分镜）
+python scripts/pipeline.py --date 2026-01-01
+
+# 3b. 或者分步跑，让智能体写分镜：
+python scripts/fetch_day.py --date 2026-01-01
+python scripts/contact_sheet.py --date 2026-01-01
+python scripts/analyze_media.py --date 2026-01-01
+#    让智能体按 skills/looki-daily-vlog/SKILL.md 写 data/2026-01-01/storyboard.json
+python scripts/build_video.py --date 2026-01-01
+python scripts/make_diary.py  --date 2026-01-01
+```
+
+产物：
+
+- `output/<date>/今日视频_<date>.mp4`（竖屏加 `--aspect 9:16` → `今日视频竖版_<date>.mp4`）
+- `output/<date>/日记_<date>.md`
+
+## 作为 Agent Skill 安装
+
+```bash
+npx skills add Elsa-is-My-Muse/looki-vlog-kit --skill looki-daily-vlog
+```
+
+或者把 `skills/looki-daily-vlog/` 复制到你的技能目录（例如 `~/.claude/skills/`）。装好后对智能体说：
+
+> 用 looki-daily-vlog 技能把今天 Looki 记录剪成今日 Vlog，并写一篇日记。
+
+Codex 等没有技能目录的智能体，直接说「读 `skills/looki-daily-vlog/SKILL.md` 并照做」即可。SKILL.md 里包含完整步骤、分镜格式、挑镜头原则、旁白文案规范、抽帧自查和隐私检查。
 
 ## 它做什么
 
 - **取数**：`fetch_day.py` 通过官方 Looki CLI (`@looki-ai/cli`) 拉取某天的时刻、媒体文件、日记、每日总结，并在 10 分钟有效期内把原始图片/视频下载到 `media/<date>/`
-- **选镜头**：`contact_sheet.py` 给每个时刻生成带编号的缩略图拼版；`analyze_media.py` 在本地给每个文件打分——清晰度（拉普拉斯方差）、亮度、过暗/过曝、视频晃动/静止、dHash 近似重复分组，输出 `data/<date>/analysis.json`
-- **写分镜**：智能体按 [`skills/looki-daily-vlog/SKILL.md`](skills/looki-daily-vlog/SKILL.md) 看拼版、挑镜头、写旁白，产出 `data/<date>/storyboard.json`。没有智能体时 `auto_storyboard.py` 根据分析分自动挑镜头，用时刻描述生成旁白兜底
-- **出片**：`build_video.py` 用 ffmpeg 渲染 1920×1080 / 30fps 视频（`--aspect 9:16` 出竖屏 1080×1920）——图片 Ken Burns 推拉、镜头交叉淡化、片头片尾卡片、TTS 旁白、词级同步字幕（ASS 烧录）、numpy 合成的轻音乐
+- **选镜头**：`contact_sheet.py` 生成带编号的缩略图拼版；`analyze_media.py` 在本地给每个文件打分——清晰度（拉普拉斯方差）、亮度、过暗/过曝、视频晃动/静止、dHash 近似重复分组，输出 `data/<date>/analysis.json`
+- **写分镜**：智能体按 [`SKILL.md`](skills/looki-daily-vlog/SKILL.md) 看拼版、挑镜头、写旁白，产出 `data/<date>/storyboard.json`。没有智能体时 `auto_storyboard.py` 根据分析分自动挑镜头、用时刻描述生成旁白兜底
+- **出片**：`build_video.py` 用 ffmpeg 渲染 1080p / 30fps 视频（`--aspect 9:16` 出竖屏）——图片逐帧 lanczos Ken Burns、镜头交叉淡化、片头片尾卡片、TTS 旁白、词级同步字幕（ASS 烧录）、numpy 合成的轻音乐
 - **写日记**：`make_diary.py` 把时刻描述、音频摘要、Looki 日记和每日总结整理成 Markdown；`make_digest.py` 把多天合并成周记/月记
 - **检查与编排**：`doctor.py` 环境自检；`pipeline.py` 一键跑完全流程
 
@@ -34,41 +111,6 @@ Looki 设备 ──▶ 官方 Looki CLI / 开放平台 API
           scripts/make_digest.py       ──▶ output/digest/<from>_<to>.md
 ```
 
-## 快速开始
-
-前置：Node.js ≥ 18、Python ≥ 3.10、`ffmpeg` 和 `ffprobe` 在 PATH 里。
-
-```bash
-git clone https://github.com/Elsa-is-My-Muse/looki-vlog-kit.git
-cd looki-vlog-kit
-
-# 1. Looki CLI（全局装或装到仓库本地都行）
-npm install -g @looki-ai/cli        # 或者: npm install
-looki config set base_url "https://open.looki.tech/"
-looki login                          # 浏览器打开终端给出的链接完成授权
-
-# 2. Python 依赖 + 环境自检
-pip install -r requirements.txt
-python scripts/doctor.py
-
-# 3a. 一键流水线（没有 storyboard.json 时自动生成兜底分镜）
-python scripts/pipeline.py --date 2026-01-01
-
-# 3b. 或者分步跑，让智能体写分镜：
-python scripts/fetch_day.py --date 2026-01-01
-python scripts/contact_sheet.py --date 2026-01-01
-python scripts/analyze_media.py --date 2026-01-01
-#    让智能体按 skills/looki-daily-vlog/SKILL.md 写 data/2026-01-01/storyboard.json
-#    （结构见 examples/storyboard.example.json）
-python scripts/build_video.py --date 2026-01-01
-python scripts/make_diary.py  --date 2026-01-01
-```
-
-产物：
-
-- `output/<date>/今日视频_<date>.mp4`（竖屏则是 `今日视频竖版_<date>.mp4`）
-- `output/<date>/日记_<date>.md`
-
 ## 更多用法
 
 ```bash
@@ -83,7 +125,6 @@ python scripts/auto_storyboard.py --date 2026-01-01 --force --max-scenes 8
 
 # 跨天回顾（周记 / 月记）
 python scripts/make_digest.py --from-date 2026-01-01 --to-date 2026-01-07 --title 周记
-python scripts/make_digest.py --from-date 2026-01-01 --to-date 2026-01-31 --title 月记
 
 # 单元测试
 python -m unittest discover -s tests -v
@@ -91,13 +132,13 @@ python -m unittest discover -s tests -v
 
 `analysis.json` 里每个文件有 `score`（0–1）、`flags`（`dark` / `overexposed` / `blurry` / `shaky` / `static` / `duplicate`）、`dup_group`、`sharpness`、`brightness`、`motion` 等字段，自动分镜和智能体挑镜头都用它。
 
-## 作为 Claude Code / Codex 技能使用
+## 支持矩阵
 
-把 `skills/looki-daily-vlog/` 整个目录复制到你的技能目录（例如 `~/.claude/skills/` 或仓库里的 `.claude/skills/`），然后对智能体说：
-
-> 用 looki-daily-vlog 技能把今天 Looki 记录剪成今日 Vlog，并写一篇日记。
-
-智能体会按 `SKILL.md` 的步骤跑脚本、看拼版、写 `storyboard.json`、渲染并抽帧自查。Codex 等没有技能目录的智能体，直接让它「读 `skills/looki-daily-vlog/SKILL.md` 并照做」即可。
+| 平台 | 状态 | 说明 |
+| --- | --- | --- |
+| Windows 10/11 | ✅ 端到端验证 | 作者本机实测；edge-tts 失败时有离线 SAPI 兜底；中文字体自动找微软雅黑 |
+| Linux (Ubuntu) | ✅ 单元测试 CI · ⚠️ 端到端未手工验证 | CI 里跑测试；渲染需要 ffmpeg（含 libass、xfade）和中文字体（如 fonts-noto-cjk），无 SAPI 兜底 |
+| macOS | ⚠️ 理论支持，未经端到端验证 | 字体查找包含 PingFang；需要能联网用 edge-tts |
 
 ## 目录结构
 
@@ -113,14 +154,20 @@ looki-vlog-kit/
 │   ├── make_bgm.py         numpy 合成背景音乐（无外部素材）
 │   ├── make_diary.py       生成 Markdown 日记
 │   ├── make_digest.py      跨天周记 / 月记
+│   ├── make_demo.py        合成 demo 素材 + 渲染 + 导出 GIF/MP4
 │   ├── pipeline.py         一键流水线
 │   ├── doctor.py           环境自检
 │   └── fonts.py            跨平台中文字体查找
 ├── skills/looki-daily-vlog/SKILL.md   智能体工作流说明
-├── examples/storyboard.example.json   分镜文件示例
-├── docs/privacy.md         隐私与发布前检查
+├── examples/
+│   ├── storyboard.example.json        分镜文件示例
+│   └── demo/assets/                   合成 demo 插画（PIL 画的，可重新生成）
+├── docs/
+│   ├── demo.gif / demo.mp4            合成 demo 成片
+│   ├── privacy.md                     隐私与发布前检查
+│   └── roadmap.md                     路线图
 ├── tests/                  单元测试（不联网、不依赖真实数据）
-├── .github/workflows/ci.yml  CI：Ubuntu / Windows × Python 3.11 / 3.13
+├── .github/                CI、issue 模板、PR 模板
 ├── CHANGELOG.md / CONTRIBUTING.md / README.en.md
 ├── requirements.txt
 └── LICENSE (MIT)
@@ -155,21 +202,39 @@ output/digest/    周记 / 月记
 | `LOOKI_FONT` / `LOOKI_FONT_BOLD` | 文档卡片用的中文字体文件 |
 | `LOOKI_FONT_FAMILY` | ASS 字幕用的字体族名（默认按字体文件自动推断） |
 
+## FAQ
+
+**没有 Looki 设备或账号，能用吗？**
+能看效果但不能处理真实数据。`python scripts/make_demo.py` 会用合成素材跑完整管线；真实素材需要 Looki 账号并通过官方 CLI 登录。
+
+**需要申请 API Key 吗？**
+不需要。用的是官方 CLI 的 OAuth 设备码登录，凭据由 CLI 自己保存在 `~/.looki/`，脚本不读取也不落盘任何 key。
+
+**我的视频会被上传吗？**
+不会。联网只有两处：从 Looki 官方接口拉数据、把旁白文本发给 Microsoft edge-tts 合成语音（Windows 上失败时回退到本地 SAPI）。素材分析、分镜兜底、渲染、配乐、日记全部在本机完成。
+
+**支持哪些智能体？**
+凡能读 `SKILL.md` 并执行命令的都可以：Claude Code、Codex 等。没有智能体也能用 `pipeline.py` 的兜底模式。
+
+**支持竖屏吗？**
+支持，`build_video.py --aspect 9:16` 输出 1080×1920。
+
+**为什么不用 WebUI？**
+这个项目刻意保持「本地脚本 + 智能体工作流」，不想引入常驻服务。见 [ROADMAP](docs/roadmap.md)。
+
 ## 隐私与安全
 
 - 所有个人数据只写入本地 `data/ media/ preview/ build/ output/`，这些目录已在 `.gitignore` 中
-- Looki 登录凭据由官方 CLI 保存在 `~/.looki/`；脚本不读取也不落盘任何 API key
-- `analyze_media.py`、`contact_sheet.py`、`make_bgm.py`、`make_diary.py`、`make_digest.py` 完全离线；不调用任何外部视觉模型
-- 旁白文案会发送到 Microsoft edge-tts 在线合成；失败时 Windows 回退到本地 SAPI。文本敏感时请改用本地 TTS
 - 分享视频前，请检查画面里的电脑屏幕、聊天窗口、人脸、车牌等；细节见 [docs/privacy.md](docs/privacy.md)
+- 仓库里的 demo 和测试夹具全部是合成/虚构内容，不含任何真实用户素材
 
 ## 已知限制
 
-- 视频输出支持 16:9（1920×1080）和 9:16（1080×1920）两种固定画幅；其他比例需改 `build_video.py` 里的尺寸
+- 视频输出支持 16:9（1920×1080）和 9:16（1080×1920）两种固定画幅
 - 背景音乐是程序合成的极简氛围音，不是曲库
 - 字幕位置固定在底部居中，长句会按标点/15 字自动断行
-- `make_digest.py` 只汇总文字，跨天视频（周回顾/月回顾）还没做
 - 视频原声默认静音，只保留 TTS 旁白 + 合成配乐；`audio_summary` 只用于写文案
+- `make_digest.py` 只汇总文字，跨天视频（周回顾/月回顾）还没做 — 在 [roadmap](docs/roadmap.md) 里
 
 ## 致谢
 

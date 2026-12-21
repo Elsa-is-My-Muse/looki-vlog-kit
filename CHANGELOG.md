@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.3.0
+
+### 新增
+
+- **合成 Demo**：`scripts/make_demo.py` —— 用 PIL 画虚构插画 → 构造 demo manifest/分镜 → 跑完整管线 → 导出 `docs/demo.gif`（3.4 MB）与 `docs/demo.mp4`。不接 Looki 设备也能 30 秒看到成片效果；README 首屏展示
+- **README 重构**：首屏定位 + badges + 演示；「30 秒先看效果（无需设备）」「接入真实 Looki 数据」「作为 Agent Skill 安装」三条路径；支持矩阵与 FAQ；`README.en.md` 同步到同等完整度
+- 验证 `npx skills add Elsa-is-My-Muse/looki-vlog-kit --skill looki-daily-vlog` 可从本仓库直接发现并安装技能
+- `.github/`：bug / feature issue 模板、PR 模板；`docs/roadmap.md`
+
 ## v0.2.1
 
 ### 画质

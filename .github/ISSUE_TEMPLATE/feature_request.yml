@@ -1,0 +1,27 @@
+name: 💡 Feature request
+description: Suggest an idea for looki-vlog-kit.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe your use case — e.g. a format, a style, a workflow, another agent or platform.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How could it look as a CLI flag, a storyboard field, a script or a skill step?
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Video rendering / styles
+        - Storyboard / narration workflow
+        - Diary / digest
+        - Skill / agent integration
+        - Docs / examples
+        - Other
