@@ -1,0 +1,58 @@
+{
+  "voice": "zh-CN-XiaoxiaoNeural",
+  "rate": "+6%",
+  "title_card": {
+    "bg": "m01-01",
+    "kicker": "LOOKI · 今日回顾",
+    "title": "2026年1月1日",
+    "subtitle": "星期四 · 某座城市",
+    "footer": "{moments} 个时刻 · {files} 个文件 · {t_start}—{t_end}"
+  },
+  "outro_card": {
+    "bg": "m02-01",
+    "kicker": "TODAY IN NUMBERS",
+    "title": "今天，被认真记录。",
+    "subtitle": "从 {t_start} 到 {t_end}，镜头替我记住了这些：",
+    "stats": [
+      ["{moments}", "个时刻"],
+      ["{files}", "个文件"],
+      ["{videos} / {images}", "视频 / 图片"],
+      ["{span}", "记录时长"]
+    ],
+    "footer": "Looki × looki-vlog-kit · {date}"
+  },
+  "scenes": [
+    {
+      "type": "title",
+      "text": "这是一段示例旁白。替换成你自己这一天的开场白。",
+      "lead": 0.8,
+      "tail": 1.2,
+      "min": 5.5
+    },
+    {
+      "type": "media",
+      "label": "09:10 · 示例地点｜示例主题",
+      "text": "第二个场景的旁白。每个 scene 对应一个 Looki 时刻，items 里放你从缩略图拼版里挑出来的镜头。",
+      "items": [
+        {"ref": "m02-01", "kb": "in"},
+        {"ref": "m02-02", "kb": "pan_r", "w": 1.2}
+      ]
+    },
+    {
+      "type": "media",
+      "label": "12:30 · 示例地点｜午餐",
+      "text": "视频镜头直接写 ref 即可，时长会根据旁白长度自动分配，过长时自动慢放，过短会按权重重新分配。",
+      "items": [
+        {"ref": "m02-03"},
+        {"ref": "m02-04", "kb": "out"}
+      ]
+    },
+    {
+      "type": "outro",
+      "text": "片尾口播：总结这一天，然后说再见。",
+      "lead": 0.9,
+      "tail": 1.8,
+      "min": 6.0
+    }
+  ]
+}

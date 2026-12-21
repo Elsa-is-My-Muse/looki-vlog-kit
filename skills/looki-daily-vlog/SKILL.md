@@ -1,0 +1,141 @@
+---
+name: looki-daily-vlog
+description: 把 Looki 穿戴设备记录的一天（时刻、照片、视频、日记、总结）做成带旁白、字幕、配乐的「今日 Vlog」，并生成一篇 Markdown 日记。Use when the user asks to turn Looki moments / recordings / lifelog into a daily vlog, recap video, or diary, or asks to run the looki-vlog-kit workflow.
+---
+
+# Looki 今日 Vlog 工作流
+
+把某一天的 Looki 数据变成两样东西：
+
+1. `output/<date>/今日视频_<date>.mp4` —— 16:9 1080p，约 1.5–2.5 分钟，TTS 旁白 + 词级同步字幕 + 合成背景音乐 + 片头片尾卡片
+2. `output/<date>/日记_<date>.md` —— 按时间线整理的 Markdown 日记
+
+整套流程在用户本机完成。**个人数据（`data/` `media/` `preview/` `build/` `output/`）只留在本地，绝不提交、绝不发布。**
+
+## 前置条件
+
+- 仓库根目录有 `scripts/`（`fetch_day.py`、`contact_sheet.py`、`build_video.py`、`make_bgm.py`、`make_diary.py`、`looki_cli.py`、`fonts.py`）
+- 已安装 Node.js ≥ 18、Python ≥ 3.10、`ffmpeg` / `ffprobe`；`pip install -r requirements.txt`
+- Looki CLI 已安装并登录（`looki auth status` 有输出即可）：
+  - `npm install -g @looki-ai/cli`（或仓库内 `npm install`）
+  - `looki config set base_url "https://open.looki.tech/"`
+  - `looki login`
+- 依赖：`requests pillow numpy edge-tts`（edge-tts 需要联网；失败时 Windows 上会回退到 SAPI）
+
+## 流程
+
+设 `D` 为目标日期（`YYYY-MM-DD`，用户没指定就用今天）。
+
+### 第 1 步：拉取当天数据
+
+```bash
+python scripts/fetch_day.py --date <D>
+```
+
+产物：
+- `data/<D>/manifest.json` —— 每个时刻的标题、描述、起止时间、地点、`audio_summary`、`search_context`、文件列表（本地路径、类型、时长/尺寸、创建时间）
+- `data/<D>/journals.json` / `summary_daily.json` / `memory_overview.json`（可能为空）
+- `media/<D>/<NN>/<file_id>.<ext>` —— 原始图片/视频
+
+媒体 URL 是预签名地址，10 分钟过期，脚本在同一次运行里下载完；若出现 `failed`，重跑一次即可。
+
+### 第 2 步：生成缩略图拼版
+
+```bash
+python scripts/contact_sheet.py --date <D>
+```
+
+产物 `preview/<D>/m<NN>_p<k>.jpg`（4×4 拼版，每格左上角是镜头编号，底部是类型/时长/时间）+ `preview/<D>/index.json`（`"m07-14"` → 文件路径）。
+
+**用图片查看工具逐张看拼版**——挑镜头靠眼睛，不要只凭标题猜。
+
+### 第 3 步：写分镜 `data/<D>/storyboard.json`
+
+参考 `examples/storyboard.example.json`。结构：
+
+```json
+{
+  "voice": "zh-CN-XiaoxiaoNeural",
+  "rate": "+6%",
+  "title_card":  { "bg": "m02-11", "kicker": "LOOKI · 今日回顾", "title": "2026年1月1日",
+                   "subtitle": "星期四 · 城市名", "footer": "{moments} 个时刻 · {files} 个文件 · {t_start}—{t_end}" },
+  "outro_card":  { "bg": "m07-06", "kicker": "TODAY IN NUMBERS", "title": "今天，被认真记录。",
+                   "subtitle": "从 {t_start} 到 {t_end}，镜头替我记住了这些：",
+                   "stats": [["{moments}","个时刻"],["{files}","个文件"],["{videos} / {images}","视频 / 图片"],["{span}","记录时长"]],
+                   "footer": "Looki × looki-vlog-kit · {date}" },
+  "scenes": [
+    { "type": "title", "text": "开场白……", "lead": 0.8, "tail": 1.2, "min": 5.5 },
+    { "type": "media", "label": "10:02 · 会议室｜技术攻关", "text": "旁白……",
+      "items": [ {"ref": "m01-30"}, {"ref": "m01-35", "kb": "out"}, {"ref": "m01-09", "w": 1.2} ] },
+    { "type": "outro", "text": "结束语……", "lead": 0.9, "tail": 1.8, "min": 6.0 }
+  ]
+}
+```
+
+字段说明：
+- `items[].ref`：`m<时刻序号两位>-<镜头编号两位>`，来自 `preview/<D>/index.json`
+- `items[].kb`（仅图片）：`in` 推近 / `out` 拉远 / `pan_r` 右移 / `pan_l` 左移；不写则自动轮换
+- `items[].w`：该镜头在场景里的时长权重，默认 1
+- `label`：左上角常驻角标，建议 `HH:MM · 地点｜主题`
+- 卡片里 `{moments} {files} {videos} {images} {t_start} {t_end} {span} {date}` 由脚本自动填充
+- 每个 `media` 场景最好 2–4 个镜头，全片 7–10 个场景，控制总时长 1.5–2.5 分钟
+
+**挑镜头原则（第一人称设备素材）**
+- 优先：画面能看出「在做什么」的镜头——手敲键盘、屏幕、同事、饭盒、设备、窗外
+- 避免：天花板/桌底/衣服遮挡/黑屏/运动模糊，以及同一角度连续多张几乎一样的（留最新或最清晰的一张）
+- 视频镜头优先于同一时刻的静态图片（更有动感），但 4:3 的 1600×1200 视频裁成 16:9 会切掉上下，确认主体在中间
+- 涉及公司代码、客户信息、聊天记录、人脸的镜头，提醒用户自行判断能否放进视频
+- 用 `manifest.json` 里的 `description` / `audio_summary` / 图片观感交叉验证，别写错事实
+
+**旁白文案原则**
+- 中文口播，每场景 30–70 字，像日记旁白，不像新闻稿；句子短，有细节
+- 只用素材里能看到/听到的事实（标题、描述、audio_summary、画面）；不要编造天气、情绪、对话
+- 时间统一用 24 小时制口语（"上午十点""傍晚六点半"），和 `start_time`/`end_time` 对齐
+- 结尾可以自然带出数字：时刻数、文件数、起止时间（和 `outro_card` 的 `stats` 一致）
+- 不写「Looki 记录显示」这类机器口吻；第一人称「我」或中性旁白都可以
+
+### 第 4 步：渲染视频
+
+```bash
+python scripts/build_video.py --date <D>
+```
+
+- 首次会逐场景调 edge-tts（带词级时间戳，缓存在 `build/<D>/tts/`）；之后改文案只需重跑，缓存自动命中，加 `--force-tts` 强制重合成
+- 中间产物（分镜段、场景、卡片、`subs.ass`、`bgm.wav`）在 `build/<D>/`，成片在 `output/<D>/`
+- 默认参数可调：`--bgm-volume 0.2`、`--skip-tts`
+- 只改了旁白文案（未动分镜镜头）时可以加 `--reuse-scenes`，复用已渲染的 `video_only.mp4`，只重做字幕/配音/混音，省去几分钟的镜头渲染
+
+### 第 5 步：抽帧自查
+
+```bash
+mkdir -p build/check
+ffmpeg -y -ss <秒> -i "output/<D>/今日视频_<D>.mp4" -frames:v 1 -vf scale=960:540 build/check/f.jpg
+```
+
+至少检查：片头卡片、每个场景第一句字幕（标点是否正常、有没有溢出）、片尾卡片（数字排版是否重叠）。发现问题改 `scripts/build_video.py` 或分镜后重跑。
+
+### 第 6 步：生成日记
+
+```bash
+python scripts/make_diary.py --date <D>
+```
+
+输出 `output/<D>/日记_<D>.md`：今日概览、时间线（每个时刻的时间/标题/描述/音频要点）、Looki 自带日记与每日总结、素材统计。可以用 `--out` 指定路径。
+
+### 第 7 步：交付与隐私检查
+
+- 告诉用户成片和日记的路径、时长、大小
+- **不要**把 `data/ media/ preview/ build/ output/` 提交到 git，也不要在未经用户明确同意时上传/发布视频
+- 提醒用户：分享前确认画面里没有不想公开的屏幕内容、聊天、人脸车牌
+- 旁白文本会发送到 Microsoft edge-tts 在线合成；文本敏感时请改用本地 TTS（Windows SAPI 兜底或自备方案）
+
+## 常见问题
+
+| 问题 | 处理 |
+| --- | --- |
+| `Looki CLI not found` | `npm install -g @looki-ai/cli`，或仓库根目录 `npm install`；也可用 `LOOKI_CLI_BIN` 指定路径 |
+| `looki login` 等待授权 | 打开终端给出的 `https://web.looki.tech/oauth/device?user_code=...` 链接完成授权 |
+| 某个时刻没有文件 | 该时刻可能只有文字/音频摘要，跳过即可 |
+| 素材不够铺满场景 | `allocate()` 会报「素材总时长不足」，减少该场景文案或增加镜头 |
+| 中文显示成方块 | 设 `LOOKI_FONT` / `LOOKI_FONT_BOLD`（字体文件）和 `LOOKI_FONT_FAMILY`（ASS 字体族名） |
+| edge-tts 403 / 超时 | `pip install -U edge-tts`；仍失败时 Windows 会自动回退 SAPI（Microsoft Huihui） |
