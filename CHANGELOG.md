@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.1
+
+### 修复
+
+- `make_bgm.py` 在 `--help` 输出中文参数说明时，Windows 非 UTF-8 控制台报 `UnicodeEncodeError`（补齐 `sys.stdout.reconfigure(encoding="utf-8")`，Windows CI 恢复全绿）
+
 ## v0.4.0
 
 ### 新增
