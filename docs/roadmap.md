@@ -4,7 +4,7 @@ Ideas people have asked for, loosely ordered. Nothing here is a promise — open
 
 ## Near term
 
-- [ ] **Weekly / monthly recap video** — `make_digest.py` only produces Markdown today; a cross-day storyboard built from several days' `analysis.json` top shots would be the natural next step.
+- [x] **Weekly / monthly recap video** — shipped in v0.4.0 as `scripts/make_recap.py` (best moment per day + top shots).
 - [ ] **Dialogue captions from video audio** — optional Whisper pass on the audio-bearing clips to surface short quotes as on-screen captions (`audio_summary` is text-only right now).
 - [ ] **macOS end-to-end verification** — CI runs the unit tests on Ubuntu and Windows; macOS is expected to work (Pillow/NumPy/ffmpeg + edge-tts) but hasn't been verified end to end.
 - [ ] **More card themes** — the warm gold theme is hard-coded in `build_video.py`; a small palette/theme system in `storyboard.json` would be easy to add.

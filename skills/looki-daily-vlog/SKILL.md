@@ -93,7 +93,8 @@ python scripts/analyze_media.py --date <D>
 - `items[].kb`（仅图片）：`in` 推近 / `out` 拉远 / `pan_r` 右移 / `pan_l` 左移；不写则自动轮换
 - `items[].w`：该镜头在场景里的时长权重，默认 1
 - `label`：左上角常驻角标，建议 `HH:MM · 地点｜主题`
-- 卡片里 `{moments} {files} {videos} {images} {t_start} {t_end} {span} {date}` 由脚本自动填充
+- 卡片里 `{moments} {files} {videos} {images} {t_start} {t_end} {span} {days} {date}` 由脚本自动填充
+- 可选字段：`"theme"`（`warm` 默认暖金 / `cool` / `mint` / `rose` / `mono`，影响卡片强调色与角标文字色）、`"music"`（`{"seed": 7, "bpm": 72, "brightness": 0.6}`，都可省略，不同 seed 得到不同的和弦走向与分解和弦）、`"output_prefix"`（输出文件名前缀，默认「今日视频」）
 - 每个 `media` 场景最好 2–4 个镜头，全片 7–10 个场景，控制总时长 1.5–2.5 分钟
 
 **挑镜头原则（第一人称设备素材）**
@@ -109,6 +110,12 @@ python scripts/analyze_media.py --date <D>
 - 时间统一用 24 小时制口语（"上午十点""傍晚六点半"），和 `start_time`/`end_time` 对齐
 - 结尾可以自然带出数字：时刻数、文件数、起止时间（和 `outro_card` 的 `stats` 一致）
 - 不写「Looki 记录显示」这类机器口吻；第一人称「我」或中性旁白都可以
+
+**English narration (when the user writes in English / uses an `en-US-*` voice)**
+- 2–3 short sentences per scene (~15–30 words). Read it aloud in your head; if it drags, cut
+- Subtitles wrap around 15 characters per line in `words_to_cues`, so keep clauses short and use commas — long sentences split at commas or hard-wrap mid-phrase
+- Pick `voice` like `en-US-AriaNeural` or `en-US-GuyNeural`, `rate` around `+0%`–`+8%`
+- Card copy (`title_card`, `outro_card`) and `label`s should be in the same language as the narration
 
 ### 第 4 步：渲染视频
 
@@ -146,6 +153,16 @@ python scripts/make_digest.py --from-date <起> --to-date <止> --title 周记
 ```
 
 输出 `output/digest/<起>_<止>.md`：总览、每日一览表、每日片段、日记摘录、素材统计。
+
+想要周 / 月回顾**视频**时（每天挑一个最高分时刻 + 最多 2 个镜头拼成回顾片）：
+
+```bash
+python scripts/make_recap.py --from-date <起> --to-date <止> --title 周回顾 --theme cool
+```
+
+会生成 `data/<起>_<止>/`（manifest + storyboard）并调用 `build_video.py` 渲染出
+`output/<起>_<止>/回顾视频_<起>_<止>.mp4`。`--no-render` 只生成分镜，`--aspect 9:16` 出竖屏，
+`--shots 3` 调每天镜头数，`--music-seed` / `--bpm` 调配乐。
 
 ### 第 7 步：交付与隐私检查
 

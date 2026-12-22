@@ -89,7 +89,7 @@ Agents without a skills directory (e.g. Codex) can be told: *"read `skills/looki
 - **Scout** — `contact_sheet.py` builds numbered thumbnail sheets per moment; `analyze_media.py` scores every file locally (sharpness, brightness, over/under-exposure, video motion, near-duplicate grouping via dHash).
 - **Storyboard** — an AI agent follows [`SKILL.md`](skills/looki-daily-vlog/SKILL.md) to pick shots and write narration into `data/<date>/storyboard.json`. No agent around? `auto_storyboard.py` builds a decent fallback from the analysis scores and moment descriptions.
 - **Render** — `build_video.py` produces a 1080p / 30 fps video (or `--aspect 9:16` for shorts): per-frame lanczos Ken Burns on photos, crossfades, title/outro cards, edge-tts narration with word-level timed subtitles burned via libass, and procedurally synthesized background music (`make_bgm.py`, numpy only).
-- **Write** — `make_diary.py` turns the manifest into a Markdown diary; `make_digest.py` merges several days into a weekly/monthly digest.
+- **Write** — `make_diary.py` turns the manifest into a Markdown diary; `make_digest.py` merges several days into a weekly/monthly digest; `make_recap.py` cuts the best shots from several days into a weekly/monthly recap video.
 - **Check & orchestrate** — `doctor.py` verifies your environment; `pipeline.py` chains everything.
 
 ## Workflow
@@ -109,6 +109,7 @@ Looki device ──▶ official Looki CLI / Open Platform API
           scripts/build_video.py       ──▶ output/<date>/今日视频_<date>.mp4 (or 今日视频竖版_<date>.mp4)
           scripts/make_diary.py        ──▶ output/<date>/日记_<date>.md
           scripts/make_digest.py       ──▶ output/digest/<from>_<to>.md
+          scripts/make_recap.py        ──▶ output/<from>_<to>/回顾视频_<from>_<to>.mp4 (weekly/monthly recap)
 ```
 
 ## More usage
@@ -123,8 +124,12 @@ python scripts/build_video.py --date 2026-01-01 --reuse-scenes
 # Overwrite an existing storyboard.json with the automatic fallback
 python scripts/auto_storyboard.py --date 2026-01-01 --force --max-scenes 8
 
-# Weekly / monthly digest
+# Weekly / monthly text digest
 python scripts/make_digest.py --from-date 2026-01-01 --to-date 2026-01-07 --title "Weekly recap"
+
+# Weekly / monthly recap video: best moment per day + up to 2 shots -> a recap film
+# (fetch those days first; flags: --theme, --shots, --music-seed, --bpm, --aspect 9:16, --no-render)
+python scripts/make_recap.py --from-date 2026-01-01 --to-date 2026-01-07 --title "Weekly recap" --theme cool
 
 # Unit tests
 python -m unittest discover -s tests -v
@@ -144,7 +149,7 @@ Each file in `analysis.json` carries `score` (0–1), `flags` (`dark` / `overexp
 
 ```
 looki-vlog-kit/
-├── scripts/            # fetch / scout / analyze / storyboard / render / diary / digest / doctor / pipeline / demo
+├── scripts/            # fetch / scout / analyze / storyboard / render / diary / digest / recap / doctor / pipeline / demo
 ├── skills/looki-daily-vlog/SKILL.md   agent workflow
 ├── examples/storyboard.example.json   storyboard schema example
 ├── examples/demo/assets/              synthetic demo illustrations (regenerable)
@@ -170,11 +175,14 @@ output/digest/    weekly / monthly digests
 
 ## Storyboard file `storyboard.json`
 
-- `title_card` / `outro_card`: opening/closing cards. `bg` is any `mNN-NN` shot; text supports `{moments} {files} {videos} {images} {t_start} {t_end} {span} {date}` placeholders filled from `manifest.json`
+- `title_card` / `outro_card`: opening/closing cards. `bg` is any `mNN-NN` shot; text supports `{moments} {files} {videos} {images} {t_start} {t_end} {span} {days} {date}` placeholders filled from `manifest.json`
 - `scenes[]`:
   - `type: "title" | "outro"`: card scenes; `text` is the voice-over, `lead/tail/min` control timing
   - `type: "media"`: `items` lists shots; `ref` is a key in `preview/<date>/index.json`; images accept `kb` (`in`/`out`/`pan_r`/`pan_l`); shots accept `w` as a duration weight; `label` is the top-left corner tag
 - `voice` / `rate`: edge-tts voice and rate (default `zh-CN-XiaoxiaoNeural`, `+6%`)
+- `theme`: `warm` (default) / `cool` / `mint` / `rose` / `mono` — switches the card accent colour and label text colour
+- `music`: `{"seed": 7, "bpm": 72, "brightness": 0.6}` (all optional) — varies the synthesized soundtrack
+- `output_prefix`: output filename prefix (default `今日视频`; recap videos use `回顾视频`)
 
 Scene length follows the narration length; short video clips are gently slowed down, images get automatic Ken Burns moves.
 
@@ -218,7 +226,7 @@ The project deliberately stays "local scripts + agent workflow" without a long-r
 - Background music is a minimal procedural ambient track, not a music library
 - Subtitles sit bottom-center; long lines wrap on punctuation / 15 characters
 - Original clip audio is muted; only TTS narration + synthesized music remain (`audio_summary` is used for writing only)
-- `make_digest.py` is text-only; a cross-day recap video is on the [roadmap](docs/roadmap.md)
+- `make_digest.py` is text-only; cross-day video is handled by `make_recap.py` (best shots per day, not a full chronological edit)
 
 ## Credits
 

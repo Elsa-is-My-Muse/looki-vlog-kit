@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.4.0
+
+### 新增
+
+- **周 / 月回顾视频**：`scripts/make_recap.py` —— 从一段日期范围里每天挑出最高分时刻与镜头，合成回顾分镜并渲染成片（`output/<from>_<to>/回顾视频_<from>_<to>.mp4`）；支持 `--title`、`--theme`、`--music-seed`、`--bpm`、`--aspect 9:16`、`--no-render`
+- **卡片主题**：`storyboard.json` 的 `"theme"` 可选 `warm`（默认暖金）/ `cool` / `mint` / `rose` / `mono`，换掉卡片强调色、数字颜色和角标文字色
+- **配乐可配置**：`make_bgm.py` 新增 `--seed`、`--bpm`、`--brightness`；`storyboard.json` 可用 `"music": {"seed": 7, "bpm": 72, "brightness": 0.6}` 传入（不同种子生成不同的和弦走向与分解和弦变化）
+- `{days}` 占位符：卡片文本可用记录覆盖的天数
+- `output_prefix`：分镜可自定义输出文件名前缀（回顾视频用「回顾视频」）
+- SKILL.md 增加英文旁白规范（英文 TTS 音色、字数与字幕行宽建议）
+- 修复 `make_bgm.py` 在极少数随机种子下首音起点为负导致的崩溃
+
 ## v0.3.0
 
 ### 新增

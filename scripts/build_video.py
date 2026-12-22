@@ -41,7 +41,15 @@ XFADE = 0.5
 FONT_REG = find_font()
 FONT_BOLD = find_font_bold() or FONT_REG
 FONT_FAMILY = ass_family(FONT_REG)
-GOLD = (245, 197, 107)
+# 卡片/角标的强调色。可用 storyboard.json 的 "theme" 切换：warm / cool / mint / rose / mono
+THEMES = {
+    "warm": (245, 197, 107),   # 默认暖金
+    "cool": (124, 200, 255),   # 冷蓝
+    "mint": (126, 224, 180),   # 薄荷绿
+    "rose": (255, 150, 170),   # 玫瑰粉
+    "mono": (232, 232, 232),   # 黑白灰
+}
+GOLD = THEMES["warm"]
 
 PUNCT = "，。！？；：、,.!?;:…~～"
 KEEP_PUNCT = "，！？；：…"
@@ -456,17 +464,19 @@ def words_to_cues(text: str, words: list[dict], max_chars: int = 15) -> list[tup
 
 def make_ass(timeline: list[dict], out_path: str, total: float) -> None:
     fam = FONT_FAMILY
+    # ASS 颜色是 &HAABBGGRR —— 用主题强调色给左上角角标文字上色
+    accent = f"&H00{GOLD[2]:02X}{GOLD[1]:02X}{GOLD[0]:02X}"
     if H > W:  # 竖屏 9:16
         styles = (
             f"Style: Narration,{fam},56,&H00FFFFFF,&H000000FF,&H00141414,&H80000000,-1,0,0,0,100,100,1,0,1,3.4,1.4,2,60,60,170,1\n"
             f"Style: NarrationCard,{fam},56,&H00FFFFFF,&H000000FF,&H00141414,&H80000000,-1,0,0,0,100,100,1,0,1,3.4,1.4,2,60,60,170,1\n"
-            f"Style: Label,{fam},34,&H00FFFFFF,&H000000FF,&H99141414,&H99141414,-1,0,0,0,100,100,2,0,3,11,0,7,44,40,60,1"
+            f"Style: Label,{fam},34,{accent},&H000000FF,&H99141414,&H99141414,-1,0,0,0,100,100,2,0,3,11,0,7,44,40,60,1"
         )
     else:
         styles = (
             f"Style: Narration,{fam},60,&H00FFFFFF,&H000000FF,&H00141414,&H80000000,-1,0,0,0,100,100,1,0,1,3.4,1.4,2,90,90,72,1\n"
             f"Style: NarrationCard,{fam},58,&H00FFFFFF,&H000000FF,&H00141414,&H80000000,-1,0,0,0,100,100,1,0,1,3.4,1.4,2,90,90,196,1\n"
-            f"Style: Label,{fam},36,&H00FFFFFF,&H000000FF,&H99141414,&H99141414,-1,0,0,0,100,100,2,0,3,11,0,7,54,40,46,1"
+            f"Style: Label,{fam},36,{accent},&H000000FF,&H99141414,&H99141414,-1,0,0,0,100,100,2,0,3,11,0,7,54,40,46,1"
         )
     header = f"""[Script Info]
 ScriptType: v4.00+
@@ -518,7 +528,7 @@ def main() -> None:
     args = ap.parse_args()
     day = args.date
 
-    global W, H, CARD_W, CARD_H
+    global W, H, CARD_W, CARD_H, GOLD
     if args.aspect == "9:16":
         W, H, CARD_W, CARD_H = 1080, 1920, 2160, 3840
     variant = "" if args.aspect == "16:9" else "_" + args.aspect.replace(":", "x")
@@ -531,6 +541,11 @@ def main() -> None:
     out_dir = os.path.join(ROOT, "output", day)
     manifest = json.load(open(os.path.join(data_dir, "manifest.json"), encoding="utf-8"))
     story = json.load(open(os.path.join(data_dir, "storyboard.json"), encoding="utf-8"))
+    theme = story.get("theme", "warm")
+    if theme not in THEMES:
+        print(f"[warn] 未知 theme {theme!r}，可选: {', '.join(THEMES)}，已回退 warm")
+        theme = "warm"
+    GOLD = THEMES[theme]
     index = json.load(open(os.path.join(ROOT, "preview", day, "index.json"), encoding="utf-8"))
     for sub in ("tts", "seg", "scenes", "cards", "audio"):
         os.makedirs(os.path.join(build_dir, sub), exist_ok=True)
@@ -562,6 +577,7 @@ def main() -> None:
         "t_start": t0,
         "t_end": t1,
         "span": f"{span_min // 60} 小时 {span_min % 60} 分",
+        "days": len({str(m.get("date")) for m in moments if m.get("date")}) or 1,
         "date": day,
     }
     print("stats:", stats)
@@ -695,11 +711,20 @@ def main() -> None:
     print("[5/6] subtitles + bgm")
     make_ass(timeline, os.path.join(build_dir, "subs.ass"), total)
     bgm = os.path.join(build_dir, "bgm.wav")
-    run([sys.executable, os.path.join(ROOT, "scripts", "make_bgm.py"), "--duration", f"{total:.2f}", "--out", bgm])
+    bgm_cmd = [sys.executable, os.path.join(ROOT, "scripts", "make_bgm.py"), "--duration", f"{total:.2f}", "--out", bgm]
+    music = story.get("music") or {}
+    if "seed" in music:
+        bgm_cmd += ["--seed", str(int(music["seed"]))]
+    if "bpm" in music:
+        bgm_cmd += ["--bpm", str(float(music["bpm"]))]
+    if "brightness" in music:
+        bgm_cmd += ["--brightness", str(float(music["brightness"]))]
+    run(bgm_cmd)
 
     # ---- 最终合成
     print("[6/6] final mux")
-    out_mp4 = os.path.join(out_dir, f"今日视频{'' if args.aspect == '16:9' else '竖版'}_{day}.mp4")
+    prefix = story.get("output_prefix", "今日视频")
+    out_mp4 = os.path.join(out_dir, f"{prefix}{'' if args.aspect == '16:9' else '竖版'}_{day}.mp4")
     fc = (
         "[0:v]ass=subs.ass[v];"
         "[1:a]aresample=48000,volume=1.0[a1];"

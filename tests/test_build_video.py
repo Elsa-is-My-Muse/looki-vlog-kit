@@ -81,6 +81,25 @@ class TestAssHelpers(unittest.TestCase):
     def test_ass_escape(self):
         self.assertEqual(bv.ass_escape("a{b}c\nd"), "a(b)c d")
 
+    def test_make_ass_uses_theme_accent(self):
+        import tempfile
+
+        old = bv.GOLD
+        try:
+            bv.GOLD = bv.THEMES["cool"]  # RGB(124, 200, 255) -> ASS BGR &H00FFC87C
+            with tempfile.TemporaryDirectory() as d:
+                p = os.path.join(d, "subs.ass")
+                bv.make_ass([], p, 1.0)
+                txt = open(p, encoding="utf-8").read()
+                self.assertIn("&H00FFC87C", txt)
+        finally:
+            bv.GOLD = old
+
+    def test_themes_table(self):
+        for name in ("warm", "cool", "mint", "rose", "mono"):
+            self.assertIn(name, bv.THEMES)
+            self.assertEqual(len(bv.THEMES[name]), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

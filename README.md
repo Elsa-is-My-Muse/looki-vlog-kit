@@ -89,7 +89,7 @@ Codex 等没有技能目录的智能体，直接说「读 `skills/looki-daily-vl
 - **选镜头**：`contact_sheet.py` 生成带编号的缩略图拼版；`analyze_media.py` 在本地给每个文件打分——清晰度（拉普拉斯方差）、亮度、过暗/过曝、视频晃动/静止、dHash 近似重复分组，输出 `data/<date>/analysis.json`
 - **写分镜**：智能体按 [`SKILL.md`](skills/looki-daily-vlog/SKILL.md) 看拼版、挑镜头、写旁白，产出 `data/<date>/storyboard.json`。没有智能体时 `auto_storyboard.py` 根据分析分自动挑镜头、用时刻描述生成旁白兜底
 - **出片**：`build_video.py` 用 ffmpeg 渲染 1080p / 30fps 视频（`--aspect 9:16` 出竖屏）——图片逐帧 lanczos Ken Burns、镜头交叉淡化、片头片尾卡片、TTS 旁白、词级同步字幕（ASS 烧录）、numpy 合成的轻音乐
-- **写日记**：`make_diary.py` 把时刻描述、音频摘要、Looki 日记和每日总结整理成 Markdown；`make_digest.py` 把多天合并成周记/月记
+- **写日记**：`make_diary.py` 把时刻描述、音频摘要、Looki 日记和每日总结整理成 Markdown；`make_digest.py` 把多天合并成周记/月记；`make_recap.py` 把多天的精华镜头剪成周 / 月回顾视频
 - **检查与编排**：`doctor.py` 环境自检；`pipeline.py` 一键跑完全流程
 
 ## 工作流
@@ -109,6 +109,7 @@ Looki 设备 ──▶ 官方 Looki CLI / 开放平台 API
           scripts/build_video.py       ──▶ output/<date>/今日视频_<date>.mp4（或 今日视频竖版_<date>.mp4）
           scripts/make_diary.py        ──▶ output/<date>/日记_<date>.md
           scripts/make_digest.py       ──▶ output/digest/<from>_<to>.md
+          scripts/make_recap.py        ──▶ output/<from>_<to>/回顾视频_<from>_<to>.mp4（周/月回顾）
 ```
 
 ## 更多用法
@@ -123,8 +124,11 @@ python scripts/build_video.py --date 2026-01-01 --reuse-scenes
 # 用自动分镜覆盖已有的 storyboard.json
 python scripts/auto_storyboard.py --date 2026-01-01 --force --max-scenes 8
 
-# 跨天回顾（周记 / 月记）
+# 跨天文字回顾（周记 / 月记）
 python scripts/make_digest.py --from-date 2026-01-01 --to-date 2026-01-07 --title 周记
+
+# 周 / 月回顾视频：每天挑一个最高分时刻 + 最多 2 个镜头 → 回顾片（需先拉取那些天的数据）
+python scripts/make_recap.py --from-date 2026-01-01 --to-date 2026-01-07 --title 周回顾 --theme cool
 
 # 单元测试
 python -m unittest discover -s tests -v
@@ -154,6 +158,7 @@ looki-vlog-kit/
 │   ├── make_bgm.py         numpy 合成背景音乐（无外部素材）
 │   ├── make_diary.py       生成 Markdown 日记
 │   ├── make_digest.py      跨天周记 / 月记
+│   ├── make_recap.py       跨天回顾视频（周/月回顾）
 │   ├── make_demo.py        合成 demo 素材 + 渲染 + 导出 GIF/MP4
 │   ├── pipeline.py         一键流水线
 │   ├── doctor.py           环境自检
@@ -186,11 +191,14 @@ output/digest/    周记 / 月记
 
 ## 分镜文件 `storyboard.json`
 
-- `title_card` / `outro_card`：片头片尾卡片。`bg` 是任意 `mNN-NN` 镜头；文本支持 `{moments} {files} {videos} {images} {t_start} {t_end} {span} {date}` 占位符，由脚本按 `manifest.json` 自动填
+- `title_card` / `outro_card`：片头片尾卡片。`bg` 是任意 `mNN-NN` 镜头；文本支持 `{moments} {files} {videos} {images} {t_start} {t_end} {span} {days} {date}` 占位符，由脚本按 `manifest.json` 自动填
 - `scenes[]`：
   - `type: "title" | "outro"`：卡片场景，`text` 为口播，`lead/tail/min` 控制时长
   - `type: "media"`：`items` 是镜头列表，`ref` 指向 `preview/<date>/index.json` 的键；图片可加 `kb`（`in`/`out`/`pan_r`/`pan_l`）；镜头可加 `w` 调时长权重；`label` 是左上角角标
 - `voice` / `rate`：edge-tts 音色与语速（默认 `zh-CN-XiaoxiaoNeural`, `+6%`）
+- `theme`：`warm`（默认暖金）/ `cool` / `mint` / `rose` / `mono`，切换卡片强调色与角标文字色
+- `music`：`{"seed": 7, "bpm": 72, "brightness": 0.6}`（都可省略），控制合成配乐的随机变化、速度与明亮度
+- `output_prefix`：输出文件名前缀（默认「今日视频」；回顾视频用「回顾视频」）
 
 场景时长由该场景旁白长度自动决定；视频镜头不够长会轻微慢放，图片自动做 Ken Burns 推拉。
 
@@ -234,7 +242,7 @@ output/digest/    周记 / 月记
 - 背景音乐是程序合成的极简氛围音，不是曲库
 - 字幕位置固定在底部居中，长句会按标点/15 字自动断行
 - 视频原声默认静音，只保留 TTS 旁白 + 合成配乐；`audio_summary` 只用于写文案
-- `make_digest.py` 只汇总文字，跨天视频（周回顾/月回顾）还没做 — 在 [roadmap](docs/roadmap.md) 里
+- `make_digest.py` 只汇总文字；跨天视频由 `make_recap.py` 生成（每天挑精华镜头，不是完整时间线）
 
 ## 致谢
 
