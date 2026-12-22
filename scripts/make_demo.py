@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fonts import find_font, find_font_bold  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEMO_DATE = "2026-01-01"
+DEMO_DATES = {"zh": "2026-01-01", "en": "2026-01-02"}
 ASSETS = os.path.join(ROOT, "examples", "demo", "assets")
 W, H = 1600, 1200
 
@@ -164,21 +164,71 @@ def make_assets(assets_dir: str = ASSETS) -> dict[str, str]:
     return out
 
 
-def build_demo_files(assets: dict[str, str]) -> None:
-    """构造 demo 的 manifest / preview index / storyboard（日期固定为 2026-01-01）。"""
-    day = DEMO_DATE
+TEXTS = {
+    "zh": {
+        "voice": "zh-CN-XiaoxiaoNeural", "rate": "+6%",
+        "moments": [
+            ("m01", "河边晨走", "沿着河边走了一圈，风有点凉，天很蓝。回来冲了杯热咖啡。", "09:05", "09:40", ["01_river.jpg"]),
+            ("m02", "书桌前的两小时", "坐在书桌前专注工作，窗台上的绿植晒着太阳。", "10:30", "12:30", ["02_desk.jpg", "03_plant.jpg"]),
+            ("m03", "傍晚散步", "路灯亮起来的时候出门散步，抬头还能看见几颗星星。", "18:10", "18:50", ["04_dusk.jpg", "05_night.jpg"]),
+        ],
+        "title_kicker": "LOOKI · 今日回顾", "title_title": "2026年1月1日", "title_subtitle": "星期四 · 示例城市",
+        "title_footer": "{moments} 个时刻 · {files} 个文件 · {t_start}—{t_end}",
+        "outro_kicker": "TODAY IN NUMBERS", "outro_title": "今天，被认真记录。",
+        "outro_subtitle": "从 {t_start} 到 {t_end}，镜头替我记住了这些：",
+        "outro_stats": [["{moments}", "个时刻"], ["{files}", "个文件"], ["{videos} / {images}", "视频 / 图片"], ["{span}", "记录时长"]],
+        "outro_footer": "Looki × looki-vlog-kit · {date}",
+        "scenes": [
+            {"type": "title", "text": "一月一号，星期四，示例城市。这是 Looki 镜头里，示例的一天。", "lead": 0.8, "tail": 1.2, "min": 5.0},
+            {"type": "media", "label": "09:05 · 河边｜晨走", "text": "早上九点，沿着河边走了一圈。风有点凉，天很蓝。回来给自己冲了杯热咖啡。",
+             "items": [{"ref": "m01-01", "kb": "in"}]},
+            {"type": "media", "label": "10:30 · 书桌｜专注", "text": "十点半坐到书桌前，一写就是两个小时。窗台上的绿植晒着太阳，陪我一起发呆。",
+             "items": [{"ref": "m02-01", "kb": "pan_r"}, {"ref": "m02-02", "kb": "out"}]},
+            {"type": "media", "label": "18:10 · 街头｜黄昏散步", "text": "傍晚出门散步，路灯一盏盏亮起来。抬头，还能看见几颗星星。",
+             "items": [{"ref": "m03-01", "kb": "in"}, {"ref": "m03-02", "kb": "out"}]},
+            {"type": "outro", "text": "这就是示例的一天。平凡，但被认真记录着。明天见。", "lead": 0.9, "tail": 1.8, "min": 5.5},
+        ],
+        "demo_mp4": "demo.zh.mp4", "demo_gif": "demo.zh.gif",
+    },
+    "en": {
+        "voice": "en-US-AriaNeural", "rate": "+0%",
+        "moments": [
+            ("m01", "Morning walk by the river", "Walked along the river — chilly breeze, clear blue sky — then made a hot coffee back home.", "09:05", "09:40", ["01_river.jpg"]),
+            ("m02", "Two hours at the desk", "Focused work at the desk while the plant on the windowsill soaked up the sun.", "10:30", "12:30", ["02_desk.jpg", "03_plant.jpg"]),
+            ("m03", "Evening stroll", "Went out as the street lamps came on; a few stars were already out.", "18:10", "18:50", ["04_dusk.jpg", "05_night.jpg"]),
+        ],
+        "title_kicker": "LOOKI · DAILY RECAP", "title_title": "January 2, 2026", "title_subtitle": "Friday · Example City",
+        "title_footer": "{moments} moments · {files} files · {t_start}—{t_end}",
+        "outro_kicker": "TODAY IN NUMBERS", "outro_title": "A day, faithfully recorded.",
+        "outro_subtitle": "Picked from {t_start} to {t_end}, the camera kept these:",
+        "outro_stats": [["{moments}", "moments"], ["{files}", "files"], ["{videos} / {images}", "videos / images"], ["{span_en}", "recorded"]],
+        "outro_footer": "Looki × looki-vlog-kit · {date}",
+        "scenes": [
+            {"type": "title", "text": "January second, Friday, Example City. This is one demo day, as seen through Looki.", "lead": 0.8, "tail": 1.2, "min": 5.0},
+            {"type": "media", "label": "09:05 · Riverside｜Morning walk", "text": "At nine I walked along the river. A chilly breeze, a clear blue sky — then a hot coffee back home.",
+             "items": [{"ref": "m01-01", "kb": "in"}]},
+            {"type": "media", "label": "10:30 · Desk｜Deep work", "text": "By ten thirty I was at the desk and stayed for two hours. The plant by the window kept me company in the sun.",
+             "items": [{"ref": "m02-01", "kb": "pan_r"}, {"ref": "m02-02", "kb": "out"}]},
+            {"type": "media", "label": "18:10 · Street｜Dusk walk", "text": "In the evening I went for a stroll as the street lamps lit up one by one. Look up — a few stars already.",
+             "items": [{"ref": "m03-01", "kb": "in"}, {"ref": "m03-02", "kb": "out"}]},
+            {"type": "outro", "text": "That was the demo day. Ordinary, and faithfully recorded. See you tomorrow.", "lead": 0.9, "tail": 1.8, "min": 5.5},
+        ],
+        "demo_mp4": "demo.mp4", "demo_gif": "demo.gif",
+    },
+}
+
+
+def build_demo_files(assets: dict[str, str], lang: str = "en") -> None:
+    """构造 demo 的 manifest / preview index / storyboard（中文 demo 用 2026-01-01，英文 demo 用 2026-01-02）。"""
+    day = DEMO_DATES[lang]
+    tx = TEXTS[lang]
     data_dir = os.path.join(ROOT, "data", day)
     prev_dir = os.path.join(ROOT, "preview", day)
     os.makedirs(data_dir, exist_ok=True)
     os.makedirs(prev_dir, exist_ok=True)
 
-    moments = [
-        ("m01", "河边晨走", "沿着河边走了一圈，风有点凉，天很蓝。回来冲了杯热咖啡。", "09:05", "09:40", ["01_river.jpg"]),
-        ("m02", "书桌前的两小时", "坐在书桌前专注工作，窗台上的绿植晒着太阳。", "10:30", "12:30", ["02_desk.jpg", "03_plant.jpg"]),
-        ("m03", "傍晚散步", "路灯亮起来的时候出门散步，抬头还能看见几颗星星。", "18:10", "18:50", ["04_dusk.jpg", "05_night.jpg"]),
-    ]
     manifest_moments, index = [], {}
-    for mi, (mid, title, desc, t0, t1, files) in enumerate(moments, 1):
+    for mi, (mid, title, desc, t0, t1, files) in enumerate(tx["moments"], 1):
         mfiles = []
         for fi, fname in enumerate(files, 1):
             fid = f"demo-{mi}-{fi}"
@@ -201,62 +251,55 @@ def build_demo_files(assets: dict[str, str]) -> None:
         json.dump(index, f, ensure_ascii=False, indent=1)
 
     storyboard = {
-        "voice": "zh-CN-XiaoxiaoNeural",
-        "rate": "+6%",
+        "voice": tx["voice"],
+        "rate": tx["rate"],
         "generator": "make_demo",
         "title_card": {
-            "bg": "m01-01", "kicker": "LOOKI · 今日回顾", "title": "2026年1月1日",
-            "subtitle": "星期四 · 示例城市", "footer": "{moments} 个时刻 · {files} 个文件 · {t_start}—{t_end}",
+            "bg": "m01-01", "kicker": tx["title_kicker"], "title": tx["title_title"],
+            "subtitle": tx["title_subtitle"], "footer": tx["title_footer"],
         },
         "outro_card": {
-            "bg": "m03-02", "kicker": "TODAY IN NUMBERS", "title": "今天，被认真记录。",
-            "subtitle": "从 {t_start} 到 {t_end}，镜头替我记住了这些：",
-            "stats": [["{moments}", "个时刻"], ["{files}", "个文件"], ["{videos} / {images}", "视频 / 图片"], ["{span}", "记录时长"]],
-            "footer": "Looki × looki-vlog-kit · {date}",
+            "bg": "m03-02", "kicker": tx["outro_kicker"], "title": tx["outro_title"],
+            "subtitle": tx["outro_subtitle"], "stats": tx["outro_stats"], "footer": tx["outro_footer"],
         },
-        "scenes": [
-            {"type": "title", "text": "一月一号，星期四，示例城市。这是 Looki 镜头里，示例的一天。", "lead": 0.8, "tail": 1.2, "min": 5.0},
-            {"type": "media", "label": "09:05 · 河边｜晨走", "text": "早上九点，沿着河边走了一圈。风有点凉，天很蓝。回来给自己冲了杯热咖啡。",
-             "items": [{"ref": "m01-01", "kb": "in"}]},
-            {"type": "media", "label": "10:30 · 书桌｜专注", "text": "十点半坐到书桌前，一写就是两个小时。窗台上的绿植晒着太阳，陪我一起发呆。",
-             "items": [{"ref": "m02-01", "kb": "pan_r"}, {"ref": "m02-02", "kb": "out"}]},
-            {"type": "media", "label": "18:10 · 街头｜黄昏散步", "text": "傍晚出门散步，路灯一盏盏亮起来。抬头，还能看见几颗星星。",
-             "items": [{"ref": "m03-01", "kb": "in"}, {"ref": "m03-02", "kb": "out"}]},
-            {"type": "outro", "text": "这就是示例的一天。平凡，但被认真记录着。明天见。", "lead": 0.9, "tail": 1.8, "min": 5.5},
-        ],
+        "scenes": tx["scenes"],
     }
     with open(os.path.join(data_dir, "storyboard.json"), "w", encoding="utf-8") as f:
         json.dump(storyboard, f, ensure_ascii=False, indent=2)
-    print(f"demo data -> data/{day}/ (manifest, storyboard) + preview/{day}/index.json")
+    print(f"demo data ({lang}) -> data/{day}/ (manifest, storyboard) + preview/{day}/index.json")
 
 
-def export_docs(video: str) -> None:
+def export_docs(video: str, lang: str = "en") -> None:
     docs = os.path.join(ROOT, "docs")
     os.makedirs(docs, exist_ok=True)
-    mp4 = os.path.join(docs, "demo.mp4")
-    gif = os.path.join(docs, "demo.gif")
+    tx = TEXTS[lang]
+    mp4 = os.path.join(docs, tx["demo_mp4"])
+    gif = os.path.join(docs, tx["demo_gif"])
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", video, "-vf", "scale=1280:720:flags=lanczos",
                     "-c:v", "libx264", "-preset", "slow", "-crf", "30", "-c:a", "aac", "-b:a", "96k",
                     "-movflags", "+faststart", mp4], check=True)
     vf = ("fps=8,scale=560:315:flags=lanczos,split[a][b];"
           "[a]palettegen=max_colors=64:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle")
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", video, "-filter_complex", vf, "-an", gif], check=True)
-    print(f"docs/demo.mp4 ({os.path.getsize(mp4) / 1e6:.2f} MB), docs/demo.gif ({os.path.getsize(gif) / 1e6:.2f} MB)")
+    print(f"docs/{tx['demo_mp4']} ({os.path.getsize(mp4) / 1e6:.2f} MB), docs/{tx['demo_gif']} ({os.path.getsize(gif) / 1e6:.2f} MB)")
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="生成合成 demo 素材 / 视频 / GIF")
     ap.add_argument("--assets-only", action="store_true")
+    ap.add_argument("--lang", choices=["en", "zh"], default="en",
+                    help="demo 语言：en（默认，输出 docs/demo.gif|mp4）或 zh（输出 docs/demo.zh.gif|mp4）")
     args = ap.parse_args()
 
     assets = make_assets()
     print(f"assets -> {ASSETS} ({len(assets)} files)")
     if args.assets_only:
         return
-    build_demo_files(assets)
-    video = os.path.join(ROOT, "output", DEMO_DATE, f"今日视频_{DEMO_DATE}.mp4")
-    subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "build_video.py"), "--date", DEMO_DATE], check=True)
-    export_docs(video)
+    build_demo_files(assets, args.lang)
+    day = DEMO_DATES[args.lang]
+    video = os.path.join(ROOT, "output", day, f"今日视频_{day}.mp4")
+    subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "build_video.py"), "--date", day], check=True)
+    export_docs(video, args.lang)
 
 
 if __name__ == "__main__":

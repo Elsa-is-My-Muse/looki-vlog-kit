@@ -85,13 +85,14 @@ def best_moment(moments: list[dict], analysis: dict, max_shots: int = 2) -> tupl
     return best[1], best[2]
 
 
-def narration_for_day(manifest: dict, moment: dict) -> str:
-    for item in manifest.get("daily_summary") or []:
-        if isinstance(item, dict) and compact(item.get("summary")):
-            if not item.get("on_date") or item.get("on_date") == moment.get("date") or not moment.get("date"):
-                text = clip_text(item.get("summary") or "", 60)
-                if text:
-                    return text
+def narration_for_day(manifest: dict, moment: dict, prefer_summary: bool = True) -> str:
+    if prefer_summary:
+        for item in manifest.get("daily_summary") or []:
+            if isinstance(item, dict) and compact(item.get("summary")):
+                if not item.get("on_date") or item.get("on_date") == moment.get("date") or not moment.get("date"):
+                    text = clip_text(item.get("summary") or "", 60)
+                    if text:
+                        return text
     text = clip_text(moment.get("description") or "", 60)
     if not text:
         text = clip_text(moment.get("audio_summary") or "", 60)
@@ -124,19 +125,35 @@ def _pick_bg(entries: list[dict], index: dict, exclude: str | None = None) -> st
 
 def build_recap(start: str, end: str, days: list[dict], title: str = "回顾", max_shots: int = 2,
                 theme: str | None = None, voice: str = "zh-CN-XiaoxiaoNeural", rate: str = "+6%",
-                music: dict | None = None) -> tuple[dict, dict, dict]:
-    """days: [{"date": "YYYY-MM-DD", "manifest": {...}, "analysis": {...}|None}] → (manifest, index, storyboard)"""
+                music: dict | None = None, mode: str = "highlights") -> tuple[dict, dict, dict]:
+    """days: [{"date", "manifest", "analysis"}] → (manifest, index, storyboard)。
+
+    mode="highlights"：每天只挑最有分量的一个时刻（周/月回顾）；mode="full"：把范围内所有时刻按时间顺序全量剪进来（长版 vlog）。
+    """
     entries: list[dict] = []
-    for d in days:
-        manifest = d.get("manifest") or {}
-        analysis = d.get("analysis") or {}
-        moments = sorted([m for m in (manifest.get("moments") or []) if isinstance(m, dict)],
-                         key=lambda m: m.get("start_time") or "")
-        moment, shots = best_moment(moments, analysis, max_shots)
-        if not moment or not shots:
-            continue
-        entries.append({"date": d["date"], "moment": moment, "shots": shots, "analysis": analysis,
-                        "manifest": manifest})
+    if mode == "full":
+        for d in days:
+            manifest = d.get("manifest") or {}
+            analysis = d.get("analysis") or {}
+            moments = sorted([m for m in (manifest.get("moments") or []) if isinstance(m, dict)],
+                             key=lambda m: m.get("start_time") or "")
+            for moment in moments:
+                shots = pick_day_shots(moment, analysis, max_shots)
+                if not shots:
+                    continue
+                entries.append({"date": d["date"], "moment": moment, "shots": shots, "analysis": analysis,
+                                "manifest": manifest})
+    else:
+        for d in days:
+            manifest = d.get("manifest") or {}
+            analysis = d.get("analysis") or {}
+            moments = sorted([m for m in (manifest.get("moments") or []) if isinstance(m, dict)],
+                             key=lambda m: m.get("start_time") or "")
+            moment, shots = best_moment(moments, analysis, max_shots)
+            if not moment or not shots:
+                continue
+            entries.append({"date": d["date"], "moment": moment, "shots": shots, "analysis": analysis,
+                            "manifest": manifest})
     if not entries:
         raise ValueError("范围内没有找到带可用镜头的时刻数据，先用 fetch_day.py 拉取那些天")
 
@@ -165,17 +182,23 @@ def build_recap(start: str, end: str, days: list[dict], title: str = "回顾", m
     title_bg = _pick_bg(entries, index)
     outro_bg = _pick_bg(entries, index, exclude=title_bg) or title_bg
 
+    intro = (f"{d0.month}月{d0.day}日到{d1.month}月{d1.day}日，{n_days}天的记录，按时间顺序全部剪进来。"
+             if mode == "full" else
+             f"{d0.month}月{d0.day}日到{d1.month}月{d1.day}日，{n_days}天的记录里，挑出了这些片段。")
     scenes: list[dict] = [{
         "type": "title",
-        "text": f"{d0.month}月{d0.day}日到{d1.month}月{d1.day}日，{n_days}天的记录里，挑出了这些片段。",
+        "text": intro,
         "lead": 0.8, "tail": 1.2, "min": 5.0,
     }]
     for e in entries:
         ed = dt.date.fromisoformat(e["date"])
+        hhmm = (e["moment"].get("start_time") or "")[11:16]
+        prefix = (f"{ed.month:02d}-{ed.day:02d} {hhmm}" if (mode == "full" and hhmm)
+                  else f"{ed.month:02d}-{ed.day:02d} {weekday_cn(e['date'])}")
         scenes.append({
             "type": "media",
-            "label": f"{ed.month:02d}-{ed.day:02d} {weekday_cn(e['date'])} · {compact(e['moment'].get('title')) or '时刻'}",
-            "text": narration_for_day(e["manifest"], e["moment"]),
+            "label": f"{prefix} · {compact(e['moment'].get('title')) or '时刻'}",
+            "text": narration_for_day(e["manifest"], e["moment"], prefer_summary=(mode != "full")),
             "items": [{"ref": ref} for ref in e["refs"]],
         })
     scenes.append({
@@ -252,7 +275,9 @@ def main() -> None:
     ap.add_argument("--from-date", required=True, help="起始日期 YYYY-MM-DD")
     ap.add_argument("--to-date", required=True, help="结束日期 YYYY-MM-DD（含）")
     ap.add_argument("--title", default="回顾", help="标题里的类型名，如 周回顾 / 月回顾")
-    ap.add_argument("--shots", type=int, default=2, help="每天最多几个镜头（默认 2）")
+    ap.add_argument("--shots", type=int, default=2, help="每天/每时刻最多几个镜头（默认 2）")
+    ap.add_argument("--mode", choices=["highlights", "full"], default="highlights",
+                    help="highlights=每天挑一个精华时刻（默认，周/月回顾）；full=范围内所有时刻按时间顺序全量剪（长版 vlog）")
     ap.add_argument("--theme", choices=THEMES, default="warm")
     ap.add_argument("--voice", default="zh-CN-XiaoxiaoNeural")
     ap.add_argument("--rate", default="+6%")
@@ -271,7 +296,7 @@ def main() -> None:
     if args.bpm is not None:
         music["bpm"] = args.bpm
     manifest, index, story = build_recap(args.from_date, args.to_date, days, args.title, args.shots,
-                                          args.theme, args.voice, args.rate, music or None)
+                                          args.theme, args.voice, args.rate, music or None, args.mode)
     key = f"{args.from_date}_{args.to_date}"
     data_dir = os.path.join(ROOT, "data", key)
     prev_dir = os.path.join(ROOT, "preview", key)

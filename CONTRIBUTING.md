@@ -1,8 +1,10 @@
+[English](CONTRIBUTING.md) | [简体中文](CONTRIBUTING.zh-CN.md)
+
 # Contributing
 
-欢迎 issue 和 PR。改动前先看一眼这几条：
+Issues and PRs are welcome. A few things to check before you start:
 
-## 本地检查
+## Local checks
 
 ```bash
 pip install -r requirements.txt
@@ -10,19 +12,19 @@ python -m compileall -q scripts
 python -m unittest discover -s tests -v
 ```
 
-测试不联网，也不需要 Looki 登录；`analyze_media` 的视频测试需要 `ffmpeg`，没有会自动 skip。
+The tests are offline and don't need a Looki login; the video test in `analyze_media` needs `ffmpeg` and is skipped automatically when it's missing.
 
-## 代码约定
+## Code conventions
 
-- Python ≥ 3.10，只用 `requirements.txt` 里的第三方包 + 标准库 + 系统 `ffmpeg`
-- 脚本保持 `--json` 式纯函数可测试：能单独 import 测试的逻辑别塞进 `main()`
-- 中文字符串没问题；文件统一 UTF-8、LF 换行（`.gitattributes` 已处理）
-- 新脚本请沿用现有风格：中文 docstring、`argparse`、`--date` 默认今天、`sys.stdout.reconfigure(encoding="utf-8")`
+- Python >= 3.10; only the third-party packages in `requirements.txt` + the standard library + system `ffmpeg`
+- Keep logic in pure functions that can be imported and tested -- don't bury everything in `main()`
+- Non-ASCII strings are fine; files are UTF-8 with LF line endings (`.gitattributes` handles this)
+- New scripts follow the existing style: Chinese or English docstring, `argparse`, `--date` defaulting to today, `sys.stdout.reconfigure(encoding="utf-8")` in `__main__`
 
-## 隐私
+## Privacy
 
-**不要在 issue、PR、测试夹具里放任何真实的 Looki 数据**（`data/`、`media/`、`manifest.json`、真实截图、真实 TTS 音频）。示例一律用合成的占位内容，参考 `tests/` 里的 `sample_manifest()`。详见 [docs/privacy.md](docs/privacy.md)。
+**Never put real Looki data in issues, PRs or test fixtures** (`data/`, `media/`, `manifest.json`, real screenshots, real TTS audio). Use synthetic placeholders like `sample_manifest()` in `tests/`. See [docs/privacy.md](docs/privacy.md).
 
-## 提交信息
+## Commit messages
 
-用 Conventional Commits 或简单的祈使句都行，说明「改了什么、为什么」即可。
+Conventional Commits or a plain imperative sentence both work -- say what changed and why.

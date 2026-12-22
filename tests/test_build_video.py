@@ -100,6 +100,54 @@ class TestAssHelpers(unittest.TestCase):
             self.assertIn(name, bv.THEMES)
             self.assertEqual(len(bv.THEMES[name]), 3)
 
+    def test_parse_hex_color(self):
+        self.assertEqual(bv._parse_hex_color("#FFD700"), (255, 215, 0))
+        self.assertEqual(bv._parse_hex_color("00ff00"), (0, 255, 0))
+        self.assertEqual(bv._parse_hex_color("nope", (1, 2, 3)), (1, 2, 3))
+
+    def test_make_ass_subtitle_options(self):
+        import tempfile
+
+        tl = [{"start": 0.0, "end": 3.0, "type": "media", "lead": 0.4, "text": "", "words": [],
+               "label": "10:00 · Test", "quotes": [(1.0, 2.5, "Hello quote")]}]
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "s.ass")
+            bv.make_ass(tl, p, 3.0, {"size": 1.5, "color": "#FFD700", "box": True, "show_label": False})
+            txt = open(p, encoding="utf-8").read()
+        # 60 * 1.5 = 90；金色 ASS BGR = &H0000D7FF；box → BorderStyle 3；角标被隐藏
+        self.assertIn("Style: Narration,", txt)
+        self.assertIn(",90,&H0000D7FF,", txt)
+        self.assertIn(",1,0,3,", txt)
+        self.assertNotIn(",Label,,", txt)
+        # quote 独立成事件（Layer 2）
+        self.assertIn("Dialogue: 2,0:00:01.00,0:00:02.50,Quote,,0,0,0,,Hello quote", txt)
+
+    def test_make_ass_quote_dash(self):
+        import tempfile
+
+        tl = [{"start": 0.0, "end": 5.0, "type": "media", "lead": 0.4, "text": "你好世界", "words": [
+            {"text": "你好", "offset": 0.0, "duration": 0.5}, {"text": "世界", "offset": 0.5, "duration": 0.5}],
+               "label": "09:00 · X", "quotes": []}]
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "s2.ass")
+            bv.make_ass(tl, p, 5.0)
+            txt = open(p, encoding="utf-8").read()
+        self.assertIn("Style: Quote,", txt)  # 默认也会输出 Quote 样式
+        self.assertIn(",Label,,", txt)
+
+    def test_estimate_words(self):
+        words = bv._estimate_words("你好 世界", 4.0)
+        self.assertEqual([w["text"] for w in words], ["你", "好", "世", "界"])
+        self.assertAlmostEqual(words[1]["offset"], 1.0)
+        self.assertAlmostEqual(sum(w["duration"] for w in words), 4.0)
+
+    def test_english_tokens_get_spaces(self):
+        text = "January second, Friday, Example City."
+        words = [{"text": t, "offset": i * 0.3, "duration": 0.28}
+                 for i, t in enumerate(["January", "second", "Friday", "Example", "City"])]
+        cues = bv.words_to_cues(text, words)
+        self.assertEqual([c[2] for c in cues], ["January second Friday", "Example City"])
+
 
 if __name__ == "__main__":
     unittest.main()

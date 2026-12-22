@@ -1,39 +1,41 @@
-# 隐私与发布前检查
+[**English**](privacy.md) | [简体中文](privacy.zh-CN.md)
 
-Looki 记录的是一整天的一手生活数据：画面、声音、屏幕、对话、位置。用这套工具时，把这些默认当成敏感数据。
+# Privacy and Pre-Publishing Review
 
-## 数据都去了哪
+Looki records a first-hand account of an entire day: images, sound, screens, conversations, and location. Treat this data as sensitive by default when using this toolkit.
 
-| 数据 | 位置 | 说明 |
+## Where the data goes
+
+| Data | Location | Notes |
 | --- | --- | --- |
-| Looki 登录凭据 | `~/.looki/`（由官方 CLI 管理） | 脚本不读取，不写入仓库 |
-| 原始 JSON | `data/<date>/` | 时刻描述、音频摘要、日记等 |
-| 原始媒体 | `media/<date>/` | 下载的图片/视频（预签名 URL 10 分钟过期） |
-| 缩略图拼版 | `preview/<date>/` | 由本地 ffmpeg/Pillow 生成 |
-| 中间产物 | `build/<date>/` | TTS 音频、分段、字幕等 |
-| 成片与日记 | `output/<date>/` | 分享前请先过一遍下面的检查 |
+| Looki login credentials | `~/.looki/` (managed by the official CLI) | Scripts do not read them or write them to the repository |
+| Raw JSON | `data/<date>/` | Moment descriptions, audio summaries, diary entries, and more |
+| Raw media | `media/<date>/` | Downloaded images/videos (presigned URLs expire after 10 minutes) |
+| Contact sheets | `preview/<date>/` | Generated locally with ffmpeg/Pillow |
+| Intermediate artifacts | `build/<date>/` | TTS audio, segments, subtitles, and more |
+| Finished videos and diaries | `output/<date>/` | Review the checklist below before sharing |
 
-`.gitignore` 已经忽略以上全部目录。**不要**用 `git add -f` 把它们提交进公开仓库。
+`.gitignore` already ignores all of these directories. **Do not** use `git add -f` to commit them to the public repository.
 
-## 会联网的环节
+## Steps that connect to the internet
 
-- 拉数据：你的本机 ↔ `open.looki.tech` / `*.looki.tech` 媒体地址（官方接口）
-- TTS 旁白：旁白文案发送到 Microsoft edge-tts 服务合语音频。文案里如果写了姓名、公司、客户等，就等于发给了第三方；此时请改用本地 TTS，或把文案写得含糊一些
-- 其余（素材质量分析 `analyze_media.py`、自动分镜 `auto_storyboard.py`、抽帧、渲染、配乐合成、写日记/周记）全部在本机完成，不调用任何外部视觉模型
+- Fetching data: your machine ↔ `open.looki.tech` / `*.looki.tech` media addresses (official API)
+- TTS narration: narration text is sent to Microsoft edge-tts to synthesize speech. If the text includes names, companies, clients, or similar details, those details are being sent to a third party. Use local TTS or make the text less specific in that case.
+- Everything else (asset quality analysis in `analyze_media.py`, automatic storyboarding in `auto_storyboard.py`, frame extraction, rendering, music synthesis, and writing daily/weekly diaries) runs locally and does not call any external vision model.
 
-## 公开分享成片前的检查清单
+## Checklist before publicly sharing a finished video
 
-- [ ] 屏幕内容：代码、终端、聊天窗口、邮件、会议纪要、密码/账号
-- [ ] 人脸与声音：同事、路人是否愿意出镜；旁白和字幕有没有提到真实姓名
-- [ ] 位置：角标、标题卡片里的城市/园区名，画面里的门牌、工卡、车牌
-- [ ] 音频：视频镜头原声默认静音；`audio_summary` 只用于写文案，不会直接进成片
-- [ ] 日记 Markdown 里有没有不想公开的段落
+- [ ] Screen contents: code, terminals, chat windows, email, meeting notes, passwords/accounts
+- [ ] Faces and voices: have coworkers and passersby agreed to appear? Does the narration or caption mention real names?
+- [ ] Location: city or campus names in corner labels and title cards, as well as signs, badges, and license plates in the footage
+- [ ] Audio: original video audio is muted by default; `audio_summary` is only used to write copy and does not go directly into the finished video
+- [ ] Check the diary Markdown for passages you do not want to make public
 
-## 关于仓库本身
+## About this repository
 
-向公开仓库贡献代码或示例时：
+When contributing code or examples to the public repository:
 
-- 示例分镜用虚构的日期、地点、旁白（参考 `examples/storyboard.example.json`）
-- 不要放真实截图、真实 `manifest.json`、真实 TTS 音频
-- 不要在 commit 里带个人邮箱，可用 GitHub 的 noreply 邮箱
-- 报 issue 时贴 JSON 片段前，先删掉 `location`、`audio_summary`、媒体 URL
+- Use fictional dates, locations, and narration in example storyboards (see `examples/storyboard.example.json`)
+- Do not include real screenshots, a real `manifest.json`, or real TTS audio
+- Do not include your personal email address in commits. A GitHub noreply address is an option.
+- Before posting a JSON snippet in an issue, remove `location`, `audio_summary`, and media URLs

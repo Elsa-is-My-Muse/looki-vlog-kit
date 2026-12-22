@@ -16,9 +16,9 @@
 [![Codex skill](https://img.shields.io/badge/Codex-skill-10a37f)](skills/looki-daily-vlog/SKILL.md)
 [![GitHub stars](https://img.shields.io/github/stars/Elsa-is-My-Muse/looki-vlog-kit?style=social)](https://github.com/Elsa-is-My-Muse/looki-vlog-kit/stargazers)
 
-[![demo](docs/demo.gif)](docs/demo.mp4)
+[![demo](docs/demo.zh.gif)](docs/demo.zh.mp4)
 
-<sub>👆 合成 Demo（虚构插画素材，`python scripts/make_demo.py` 生成，42 秒）· <a href="docs/demo.mp4">看带旁白的完整 MP4</a></sub>
+<sub>👆 合成 Demo（虚构插画素材，`python scripts/make_demo.py --lang zh` 生成，42 秒；英文版见 <a href="README.md">README.md</a>）· <a href="docs/demo.zh.mp4">看带旁白的完整 MP4</a></sub>
 
 </div>
 
@@ -36,7 +36,7 @@
 git clone https://github.com/Elsa-is-My-Muse/looki-vlog-kit.git
 cd looki-vlog-kit
 pip install -r requirements.txt
-python scripts/make_demo.py
+python scripts/make_demo.py --lang zh   # 默认英文；中文旁白加 --lang zh
 # -> output/2026-01-01/今日视频_2026-01-01.mp4   （同时刷新 docs/demo.gif 与 docs/demo.mp4）
 ```
 
@@ -91,6 +91,7 @@ Codex 等没有技能目录的智能体，直接说「读 `skills/looki-daily-vl
 - **出片**：`build_video.py` 用 ffmpeg 渲染 1080p / 30fps 视频（`--aspect 9:16` 出竖屏）——图片逐帧 lanczos Ken Burns、镜头交叉淡化、片头片尾卡片、TTS 旁白、词级同步字幕（ASS 烧录）、numpy 合成的轻音乐
 - **写日记**：`make_diary.py` 把时刻描述、音频摘要、Looki 日记和每日总结整理成 Markdown；`make_digest.py` 把多天合并成周记/月记；`make_recap.py` 把多天的精华镜头剪成周 / 月回顾视频
 - **检查与编排**：`doctor.py` 环境自检；`pipeline.py` 一键跑完全流程
+- **更多**：`export_editable.py` 在成片后导出 SRT 字幕、镜头清单（JSON/Markdown）和 CMX3600 EDL；`transcribe.py` 可选用本地 Whisper 转写视频对白（分镜 item 的 `"quote"` 引用卡）；`import_folder.py` 把任意本地照片/视频文件夹导入成 manifest（不需要 Looki 设备）；还有配乐风格（`ambient` / `piano` / `lofi`）、字幕样式 `subtitle`、卡片主题、竖屏专属镜头 `items_916`、虚化留白 `--fit blur`、离线 TTS（`--tts piper` / `sapi`）
 
 ## 工作流
 
@@ -130,6 +131,24 @@ python scripts/make_digest.py --from-date 2026-01-01 --to-date 2026-01-07 --titl
 # 周 / 月回顾视频：每天挑一个最高分时刻 + 最多 2 个镜头 → 回顾片（需先拉取那些天的数据）
 python scripts/make_recap.py --from-date 2026-01-01 --to-date 2026-01-07 --title 周回顾 --theme cool
 
+# 竖屏不想硬裁：虚化背景 + 完整画面
+python scripts/build_video.py --date 2026-01-01 --aspect 9:16 --fit blur
+
+# 离线旁白：Piper（pip install piper-tts，指定语音模型 .onnx）
+python scripts/build_video.py --date 2026-01-01 --tts piper --piper-model /path/to/voice.onnx
+
+# 多天按时间顺序全量剪成长版（不是挑精华）
+python scripts/make_recap.py --from-date 2026-01-01 --to-date 2026-01-07 --mode full
+
+# 成片后导出可编辑物料（SRT + 镜头清单 + EDL）
+python scripts/export_editable.py --date 2026-01-01
+
+# 可选：本地 Whisper 对白转写 -> data/<date>/dialogue.json（需 pip install faster-whisper）
+python scripts/transcribe.py --date 2026-01-01 --limit 40
+
+# 不用 Looki：任意本地照片/视频文件夹
+python scripts/import_folder.py --dir ~/Pictures/2026-01-01 --date 2026-01-01
+
 # 单元测试
 python -m unittest discover -s tests -v
 ```
@@ -158,7 +177,10 @@ looki-vlog-kit/
 │   ├── make_bgm.py         numpy 合成背景音乐（无外部素材）
 │   ├── make_diary.py       生成 Markdown 日记
 │   ├── make_digest.py      跨天周记 / 月记
-│   ├── make_recap.py       跨天回顾视频（周/月回顾）
+│   ├── make_recap.py       跨天回顾视频（--mode highlights 精华 / full 全量）
+│   ├── export_editable.py  导出 SRT / 镜头清单 / EDL
+│   ├── transcribe.py       可选：本地 Whisper 对白转写（引用卡素材）
+│   ├── import_folder.py    把任意本地照片/视频文件夹导入成 manifest
 │   ├── make_demo.py        合成 demo 素材 + 渲染 + 导出 GIF/MP4
 │   ├── pipeline.py         一键流水线
 │   ├── doctor.py           环境自检
@@ -197,7 +219,9 @@ output/digest/    周记 / 月记
   - `type: "media"`：`items` 是镜头列表，`ref` 指向 `preview/<date>/index.json` 的键；图片可加 `kb`（`in`/`out`/`pan_r`/`pan_l`）；镜头可加 `w` 调时长权重；`label` 是左上角角标
 - `voice` / `rate`：edge-tts 音色与语速（默认 `zh-CN-XiaoxiaoNeural`, `+6%`）
 - `theme`：`warm`（默认暖金）/ `cool` / `mint` / `rose` / `mono`，切换卡片强调色与角标文字色
-- `music`：`{"seed": 7, "bpm": 72, "brightness": 0.6}`（都可省略），控制合成配乐的随机变化、速度与明亮度
+- `music`：`{"style": "ambient" | "piano" | "lofi", "seed": 7, "bpm": 72, "brightness": 0.6}`（都可省略），控制配乐风格、随机变化、速度与明亮度
+- `subtitle`：`{"size": 1.0, "color": "#FFFFFF", "outline": 3.4, "margin_v": 72, "box": false, "show_label": true}`（都可省略）——`box: true` 底框字幕，`show_label: false` 隐藏左上角角标
+- media 场景可选 `"items_916"`：`--aspect 9:16` 时使用的另一套镜头；item 可选 `"quote": "..."`：该镜头期间的引用卡文字
 - `output_prefix`：输出文件名前缀（默认「今日视频」；回顾视频用「回顾视频」）
 
 场景时长由该场景旁白长度自动决定；视频镜头不够长会轻微慢放，图片自动做 Ken Burns 推拉。
@@ -242,7 +266,8 @@ output/digest/    周记 / 月记
 - 背景音乐是程序合成的极简氛围音，不是曲库
 - 字幕位置固定在底部居中，长句会按标点/15 字自动断行
 - 视频原声默认静音，只保留 TTS 旁白 + 合成配乐；`audio_summary` 只用于写文案
-- `make_digest.py` 只汇总文字；跨天视频由 `make_recap.py` 生成（每天挑精华镜头，不是完整时间线）
+- `make_digest.py` 只汇总文字；跨天视频由 `make_recap.py` 生成（`--mode highlights` 每天挑精华，`--mode full` 按时间顺序全量剪）
+- 对白转写需要可选依赖 `faster-whisper`（首次运行下载模型）；Piper TTS 需要自备语音模型 `.onnx`
 
 ## 致谢
 

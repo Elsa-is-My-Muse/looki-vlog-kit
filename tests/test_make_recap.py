@@ -110,6 +110,24 @@ class TestRecap(unittest.TestCase):
         manifest, _, _ = rc.build_recap("2026-01-05", "2026-01-07", days)
         self.assertEqual(len(manifest["moments"][0]["files"]), 2)  # 没有分析分时按原顺序挑 2 个
 
+    def test_full_mode_includes_all_moments(self):
+        m_extra = {
+            "index": 2, "id": "mom-extra", "title": "下午", "description": "下午的一段描述。", "date": "2026-01-05",
+            "start_time": "2026-01-05T15:00:00+08:00", "end_time": "2026-01-05T15:30:00+08:00",
+            "files": [F("y", "IMAGE", "m/y.jpg")],
+        }
+        d1 = {"date": "2026-01-05", "moments": [self.day1["moments"][0], m_extra], "journals": [],
+              "daily_summary": [{"on_date": "2026-01-05", "summary": "整天总结。"}]}
+        days = [{"date": "2026-01-05", "manifest": d1, "analysis": None}, self.days[1]]
+        manifest, _, story = rc.build_recap("2026-01-05", "2026-01-07", days, mode="full")
+        media = [s for s in story["scenes"] if s["type"] == "media"]
+        self.assertEqual(len(media), 3)  # day1 两个时刻 + day2 一个
+        self.assertEqual(media[1]["label"], "01-05 15:00 · 下午")
+        self.assertEqual(media[1]["text"], "下午的一段描述。")
+        self.assertEqual(media[0]["text"], "一段描述。")  # full 模式用时刻描述，不用整天总结
+        _, _, story_h = rc.build_recap("2026-01-05", "2026-01-07", days)
+        self.assertEqual(len([s for s in story_h["scenes"] if s["type"] == "media"]), 2)  # highlights 仍每天 1 个
+
 
 if __name__ == "__main__":
     unittest.main()

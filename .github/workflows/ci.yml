@@ -51,6 +51,9 @@ jobs:
           python scripts/make_bgm.py --help > /dev/null
           python scripts/make_demo.py --help > /dev/null
           python scripts/make_recap.py --help > /dev/null
+          python scripts/export_editable.py --help > /dev/null
+          python scripts/import_folder.py --help > /dev/null
+          python scripts/transcribe.py --help > /dev/null
         shell: bash
 
       - name: Run unit tests

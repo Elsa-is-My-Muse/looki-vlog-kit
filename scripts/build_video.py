@@ -98,11 +98,10 @@ async def _tts_edge(text: str, voice: str, rate: str) -> tuple[bytes, list[dict]
 
 
 def _tts_sapi(text: str, out_wav: str, build_dir: str) -> None:
-    """离线兜底：Windows SAPI (Microsoft Huihui)。没有词级时间戳，字幕时间靠字符比例估算。"""
+    """Windows 自带 SAPI（Microsoft Huihui）。没有词级时间戳，字幕时间靠字符比例估算。"""
     if os.name != "nt":
         raise RuntimeError(
-            "edge-tts failed and the offline SAPI fallback is Windows-only. "
-            "Check your network / run `pip install -U edge-tts`, or plug in another local TTS."
+            "SAPI TTS is Windows-only. Use --tts edge (online) or --tts piper (offline, needs a Piper voice model)."
         )
     txt = os.path.join(build_dir, "tts", "_sapi_in.txt")
     with open(txt, "w", encoding="utf-8") as f:
@@ -119,32 +118,94 @@ def _tts_sapi(text: str, out_wav: str, build_dir: str) -> None:
     run(["powershell", "-NoProfile", "-Command", ps], timeout=180)
 
 
-async def tts_scene(idx: int, text: str, voice: str, rate: str, tts_dir: str, build_dir: str, force: bool) -> dict:
-    mp3 = os.path.join(tts_dir, f"s{idx:02d}.mp3")
-    wj = os.path.join(tts_dir, f"s{idx:02d}.words.json")
-    if not force and os.path.exists(mp3) and os.path.exists(wj) and os.path.getsize(mp3) > 1500:
-        return {"file": mp3, "words": json.load(open(wj, encoding="utf-8")), "backend": "edge(cache)"}
+def _tts_piper(text: str, out_wav: str, model: str) -> None:
+    """离线 Piper TTS：优先 PATH 里的 piper 可执行文件，其次 `python -m piper`。"""
+    if not model or not os.path.exists(model):
+        raise RuntimeError(
+            "Piper TTS needs a voice model: pass --piper-model /path/to/voice.onnx "
+            "or set LOOKI_PIPER_MODEL (install: pip install piper-tts)."
+        )
+    import shutil as _shutil
 
-    last_err = None
+    cmds: list[list[str]] = []
+    exe = _shutil.which("piper")
+    if exe:
+        cmds.append([exe, "--model", model, "--output_file", out_wav])
+    cmds.append([sys.executable, "-m", "piper", "--model", model, "--output_file", out_wav])
+    last: object = None
+    for cmd in cmds:
+        try:
+            p = subprocess.run(cmd, input=text.encode("utf-8"), capture_output=True, timeout=300)
+        except FileNotFoundError as e:
+            last = e
+            continue
+        if p.returncode == 0 and os.path.exists(out_wav) and os.path.getsize(out_wav) > 1000:
+            return
+        last = (p.stderr or b"").decode("utf-8", "replace")[:200]
+    raise RuntimeError(f"piper TTS failed: {last}. Install with `pip install piper-tts`.")
+
+
+def _estimate_words(text: str, dur: float) -> list[dict]:
+    """无词级时间戳的后端（SAPI / Piper）：按字符比例估算时间，供字幕断行用。"""
+    chars = [ch for ch in text if ch.strip()]
+    step = dur / max(len(chars), 1)
+    return [{"offset": i * step, "duration": step, "text": ch} for i, ch in enumerate(chars)]
+
+
+async def _tts_edge_retry(text: str, voice: str, rate: str) -> tuple[bytes, list[dict]]:
+    last_err: object = None
     for attempt in range(4):
         try:
-            audio, words = await _tts_edge(text, voice, rate)
-            with open(mp3, "wb") as f:
-                f.write(audio)
-            with open(wj, "w", encoding="utf-8") as f:
-                json.dump(words, f, ensure_ascii=False)
-            return {"file": mp3, "words": words, "backend": "edge"}
+            return await _tts_edge(text, voice, rate)
         except Exception as e:  # noqa: BLE001
             last_err = e
             await asyncio.sleep(1.5 * (attempt + 1))
+    raise RuntimeError(f"edge-tts failed: {last_err}")
 
-    print(f"  [warn] s{idx:02d} edge-tts failed ({last_err}); falling back to Windows SAPI")
+
+async def tts_scene(idx: int, text: str, voice: str, rate: str, tts_dir: str, build_dir: str, force: bool,
+                    backend: str = "auto", piper_model: str = "") -> dict:
+    mp3 = os.path.join(tts_dir, f"s{idx:02d}.mp3")
     wav = os.path.join(tts_dir, f"s{idx:02d}.wav")
+    wj = os.path.join(tts_dir, f"s{idx:02d}.words.json")
+    if not force and os.path.exists(wj):
+        if backend in ("auto", "edge") and os.path.exists(mp3) and os.path.getsize(mp3) > 1500:
+            return {"file": mp3, "words": json.load(open(wj, encoding="utf-8")), "backend": "edge(cache)"}
+        if backend in ("sapi", "piper") and os.path.exists(wav) and os.path.getsize(wav) > 1000:
+            return {"file": wav, "words": json.load(open(wj, encoding="utf-8")), "backend": backend + "(cache)"}
+
+    def save_words(words: list[dict]) -> None:
+        with open(wj, "w", encoding="utf-8") as f:
+            json.dump(words, f, ensure_ascii=False)
+
+    if backend in ("auto", "edge"):
+        try:
+            audio, words = await _tts_edge_retry(text, voice, rate)
+            with open(mp3, "wb") as f:
+                f.write(audio)
+            save_words(words)
+            return {"file": mp3, "words": words, "backend": "edge"}
+        except RuntimeError as e:
+            if backend == "edge" or os.name != "nt":
+                raise RuntimeError(
+                    f"{e}. Check your network / run `pip install -U edge-tts`, or use --tts piper (offline) "
+                    "(Windows also has --tts sapi)."
+                ) from None
+            print(f"  [warn] s{idx:02d} edge-tts failed ({e}); falling back to Windows SAPI")
+            backend = "sapi"
+
+    if backend == "piper":
+        _tts_piper(text, wav, piper_model)
+        dur = ffprobe_duration(wav)
+        words = _estimate_words(text, dur)
+        save_words(words)
+        return {"file": wav, "words": words, "backend": "piper"}
+
+    # sapi（Windows）
     _tts_sapi(text, wav, build_dir)
     dur = ffprobe_duration(wav)
-    chars = [ch for ch in text if ch.strip()]
-    step = dur / max(len(chars), 1)
-    words = [{"offset": i * step, "duration": step, "text": ch} for i, ch in enumerate(chars)]
+    words = _estimate_words(text, dur)
+    save_words(words)
     return {"file": wav, "words": words, "backend": "sapi"}
 
 
@@ -308,7 +369,19 @@ def render_image_seg(img_path: str, out: str, dur: float, kb: str, card: bool = 
     run(cmd)
 
 
-def render_video_seg(src: str, out: str, dur: float) -> None:
+def _make_blur_pad_image(src: str, out_png: str, blur: int = 30, dim: float = 0.72) -> None:
+    """make a W×H canvas: blurred cover-fill background + contain-fit foreground (no cropping)."""
+    im = ImageOps.exif_transpose(Image.open(src)).convert("RGB")
+    bg = ImageOps.fit(im, (W, H), method=Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(blur))
+    bg = ImageEnhance.Brightness(bg).enhance(dim)
+    fg = im.copy()
+    fg.thumbnail((W, H), Image.Resampling.LANCZOS)
+    bg.paste(fg, ((W - fg.width) // 2, (H - fg.height) // 2))
+    os.makedirs(os.path.dirname(out_png), exist_ok=True)
+    bg.save(out_png)
+
+
+def render_video_seg(src: str, out: str, dur: float, fit: str = "cover") -> None:
     nat = ffprobe_duration(src)
     ss = 0.1 if nat > 1.2 else 0.0
     avail = max(nat - ss, 0.2)
@@ -316,6 +389,19 @@ def render_video_seg(src: str, out: str, dur: float) -> None:
     input_t = min(dur, avail)
     if dur > avail + 0.03:
         k = min(dur / avail, 2.5)
+    pt = f",setpts={k:.5f}*(PTS-STARTPTS)" if k else ",setpts=PTS-STARTPTS"
+    if fit == "blur":
+        fc = (f"[0:v]split=2[bgs][fgs];"
+              f"[bgs]scale={W}:{H}:force_original_aspect_ratio=increase:flags=bicubic,crop={W}:{H},gblur=sigma=28,eq=brightness=-0.12[bg];"
+              f"[fgs]scale={W}:{H}:force_original_aspect_ratio=decrease:flags=lanczos[fg];"
+              f"[bg][fg]overlay=(W-w)/2:(H-h)/2:shortest=1,fps={FPS}{pt},format=yuv420p[v]")
+        cmd = [
+            "ffmpeg", "-y", "-loglevel", "error", "-ss", f"{ss:.3f}", "-t", f"{input_t + 0.05:.3f}", "-i", src,
+            "-filter_complex", fc, "-map", "[v]", "-t", f"{dur:.3f}", "-an",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "14", "-pix_fmt", "yuv420p", "-r", str(FPS), out,
+        ]
+        run(cmd)
+        return
     vf = f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H},setsar=1,fps={FPS}"
     vf += f",setpts={k:.5f}*(PTS-STARTPTS)" if k else ",setpts=PTS-STARTPTS"
     vf += ",format=yuv420p"
@@ -451,33 +537,94 @@ def words_to_cues(text: str, words: list[dict], max_chars: int = 15) -> list[tup
             end = end + 0.30
         end = max(end, start + 0.6)
         parts: list[str] = []
+        prev_ch = ""
         for w, punct in g:
-            parts.append(w["text"])
+            t = w["text"]
+            # edge-tts 的词块不带空格：英文（拉丁）相邻词之间补一个空格
+            if prev_ch and prev_ch.isascii() and (prev_ch.isalnum() or prev_ch in ",.!?;:") and t and t[0].isascii() and t[0].isalnum():
+                parts.append(" ")
+            parts.append(t)
             keep = [c for c in punct if c in KEEP_PUNCT or c == "、"]
             if keep:
                 parts.append(keep[-1])
+            if parts and parts[-1]:
+                prev_ch = parts[-1][-1]
         disp = "".join(parts).strip().rstrip("，、；：,; ")
         if disp.strip("。！？…. "):
             out.append((start, end, disp))
     return out
 
 
-def make_ass(timeline: list[dict], out_path: str, total: float) -> None:
+def _ass_bgr(rgb: tuple[int, int, int]) -> str:
+    return f"&H00{rgb[2]:02X}{rgb[1]:02X}{rgb[0]:02X}"
+
+
+def _parse_hex_color(s: str, default: tuple[int, int, int] = (255, 255, 255)) -> tuple[int, int, int]:
+    try:
+        s = s.strip().lstrip("#")
+        if len(s) == 6:
+            return int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16)
+    except (ValueError, AttributeError):
+        pass
+    return default
+
+
+def make_ass(timeline: list[dict], out_path: str, total: float, sub_opts: dict | None = None) -> None:
+    """生成 ASS 字幕。sub_opts（storyboard.json 的 "subtitle" 字段）可选项：
+    size（字号倍率，默认 1.0）/ color（"#RRGGBB"）/ outline（描边粗细）/ margin_v（底部边距）/ box（true=底框字幕）/ show_label（false=不显示左上角角标）
+    """
     fam = FONT_FAMILY
+    o = sub_opts or {}
+    try:
+        scale = max(0.6, min(float(o.get("size", 1.0)), 2.0))
+    except (TypeError, ValueError):
+        scale = 1.0
+    text_color = _ass_bgr(_parse_hex_color(str(o.get("color", "#FFFFFF"))))
+    try:
+        outline = max(0.0, float(o.get("outline", 3.4)))
+    except (TypeError, ValueError):
+        outline = 3.4
+    box = bool(o.get("box", False))
+    show_label = bool(o.get("show_label", True))
+    margin_v = o.get("margin_v")
+    try:
+        margin_v = int(margin_v) if margin_v is not None else None
+    except (TypeError, ValueError):
+        margin_v = None
     # ASS 颜色是 &HAABBGGRR —— 用主题强调色给左上角角标文字上色
     accent = f"&H00{GOLD[2]:02X}{GOLD[1]:02X}{GOLD[0]:02X}"
+
+    def narr_style(name: str, fs: int, mv: int, lr: int) -> str:
+        fs = max(20, int(round(fs * scale)))
+        if box:
+            bs, ol, sh, oc = 3, max(6, int(round(8 * scale))), 0, "&H99141414"
+        else:
+            bs, ol, sh, oc = 1, outline, 1.4, "&H00141414"
+        return (f"Style: {name},{fam},{fs},{text_color},&H000000FF,{oc},&H80000000,"
+                f"-1,0,0,0,100,100,1,0,{bs},{ol},{sh},2,{lr},{lr},{mv},1")
+
     if H > W:  # 竖屏 9:16
-        styles = (
-            f"Style: Narration,{fam},56,&H00FFFFFF,&H000000FF,&H00141414,&H80000000,-1,0,0,0,100,100,1,0,1,3.4,1.4,2,60,60,170,1\n"
-            f"Style: NarrationCard,{fam},56,&H00FFFFFF,&H000000FF,&H00141414,&H80000000,-1,0,0,0,100,100,1,0,1,3.4,1.4,2,60,60,170,1\n"
-            f"Style: Label,{fam},34,{accent},&H000000FF,&H99141414,&H99141414,-1,0,0,0,100,100,2,0,3,11,0,7,44,40,60,1"
-        )
+        mv_n = margin_v if margin_v is not None else 170
+        mv_c = margin_v if margin_v is not None else 170
+        label_fs = max(20, int(round(34 * scale)))
+        quote_fs = max(22, int(round(46 * scale)))
+        styles = "\n".join([
+            narr_style("Narration", 56, mv_n, 60),
+            narr_style("NarrationCard", 56, mv_c, 60),
+            f"Style: Label,{fam},{label_fs},{accent},&H000000FF,&H99141414,&H99141414,-1,0,0,0,100,100,2,0,3,11,0,7,44,40,60,1",
+            f"Style: Quote,{fam},{quote_fs},&H00FFFFFF,&H000000FF,{accent},&H80000000,-1,0,0,0,100,100,1,0,3,9,0,2,60,60,{mv_n + 128},1",
+        ])
     else:
-        styles = (
-            f"Style: Narration,{fam},60,&H00FFFFFF,&H000000FF,&H00141414,&H80000000,-1,0,0,0,100,100,1,0,1,3.4,1.4,2,90,90,72,1\n"
-            f"Style: NarrationCard,{fam},58,&H00FFFFFF,&H000000FF,&H00141414,&H80000000,-1,0,0,0,100,100,1,0,1,3.4,1.4,2,90,90,196,1\n"
-            f"Style: Label,{fam},36,{accent},&H000000FF,&H99141414,&H99141414,-1,0,0,0,100,100,2,0,3,11,0,7,54,40,46,1"
-        )
+        mv_n = margin_v if margin_v is not None else 72
+        mv_c = margin_v if margin_v is not None else 196
+        label_fs = max(20, int(round(36 * scale)))
+        quote_fs = max(22, int(round(46 * scale)))
+        styles = "\n".join([
+            narr_style("Narration", 60, mv_n, 90),
+            narr_style("NarrationCard", 58, mv_c, 90),
+            f"Style: Label,{fam},{label_fs},{accent},&H000000FF,&H99141414,&H99141414,-1,0,0,0,100,100,2,0,3,11,0,7,54,40,46,1",
+            f"Style: Quote,{fam},{quote_fs},&H00FFFFFF,&H000000FF,{accent},&H80000000,-1,0,0,0,100,100,1,0,3,9,0,2,70,70,{mv_n + 128},1",
+        ])
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {W}
@@ -495,11 +642,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     lines = []
     for sc in timeline:
-        if sc.get("label"):
+        if sc.get("label") and show_label:
             lines.append(
                 f"Dialogue: 1,{ass_time(sc['start'] + 0.15)},{ass_time(sc['end'] - 0.30)},Label,,0,0,0,,"
                 f"{{\\fad(250,350)}}{ass_escape(sc['label'])}"
             )
+        for qs, qe, qtext in sc.get("quotes") or []:
+            lines.append(f"Dialogue: 2,{ass_time(qs)},{ass_time(qe)},Quote,,0,0,0,,{ass_escape(qtext)}")
         if not sc.get("text"):
             continue
         style = "NarrationCard" if sc["type"] in ("title", "outro") else "Narration"
@@ -525,6 +674,12 @@ def main() -> None:
                     help="输出画幅：16:9 横屏（默认）或 9:16 竖屏")
     ap.add_argument("--reuse-scenes", action="store_true",
                     help="复用 build/<date>/video_only.mp4，只重做字幕/音频/混音（改文案后可配合 --force-tts）")
+    ap.add_argument("--tts", choices=["auto", "edge", "sapi", "piper"], default="auto",
+                    help="旁白合成后端：auto/edge（在线，默认；失败时 Windows 回退 SAPI）、sapi（Windows 离线）、piper（离线，需 --piper-model）")
+    ap.add_argument("--piper-model", default=os.environ.get("LOOKI_PIPER_MODEL", ""),
+                    help="Piper 语音模型路径（.onnx），也可用环境变量 LOOKI_PIPER_MODEL")
+    ap.add_argument("--fit", choices=["cover", "blur"], default="cover",
+                    help="素材比例与画幅不一致时的适配：cover 裁切铺满（默认）/ blur 背景虚化 + 画面完整")
     args = ap.parse_args()
     day = args.date
 
@@ -577,6 +732,7 @@ def main() -> None:
         "t_start": t0,
         "t_end": t1,
         "span": f"{span_min // 60} 小时 {span_min % 60} 分",
+        "span_en": f"{span_min // 60} h {span_min % 60} min",
         "days": len({str(m.get("date")) for m in moments if m.get("date")}) or 1,
         "date": day,
     }
@@ -594,13 +750,16 @@ def main() -> None:
             tts.append({"file": None, "words": [], "dur": 0.0, "backend": "-"})
             continue
         if args.skip_tts:
-            mp3 = os.path.join(build_dir, "tts", f"s{i:02d}.mp3")
             wj = os.path.join(build_dir, "tts", f"s{i:02d}.words.json")
-            if not (os.path.exists(mp3) and os.path.exists(wj)):
+            mp3 = os.path.join(build_dir, "tts", f"s{i:02d}.mp3")
+            wav = os.path.join(build_dir, "tts", f"s{i:02d}.wav")
+            cand = mp3 if os.path.exists(mp3) else (wav if os.path.exists(wav) else None)
+            if not (cand and os.path.exists(wj)):
                 raise RuntimeError(f"missing tts cache for scene {i}")
-            r = {"file": mp3, "words": json.load(open(wj, encoding="utf-8")), "backend": "edge(cache)"}
+            r = {"file": cand, "words": json.load(open(wj, encoding="utf-8")), "backend": "cache"}
         else:
-            r = asyncio.run(tts_scene(i, text, voice, rate, os.path.join(build_dir, "tts"), build_dir, args.force_tts))
+            r = asyncio.run(tts_scene(i, text, voice, rate, os.path.join(build_dir, "tts"), build_dir, args.force_tts,
+                                      backend=args.tts, piper_model=args.piper_model))
         r["dur"] = ffprobe_duration(r["file"])
         tts.append(r)
         print(f"  s{i:02d} {r['dur']:.2f}s [{r['backend']}] {text[:24]}...")
@@ -638,36 +797,58 @@ def main() -> None:
         print("[3/6] render scenes")
     scene_files: list[tuple[str, float]] = []
     kb_count = 0
-    for tl in ([] if reuse else timeline):
+    pads_dir = os.path.join(build_dir, "pads")
+    for tl in timeline:
+        tl["quotes"] = []
         sc = tl["scene"]
         T = tl["dur"]
         sdir = os.path.join(build_dir, "seg")
         segs: list[str] = []
         durs: list[float] = []
         if sc["type"] in ("title", "outro"):
+            if reuse:
+                continue
             png = title_png if sc["type"] == "title" else outro_png
             seg = os.path.join(sdir, f"s{tl['i']:02d}_00.mp4")
             render_image_seg(png, seg, T, "in", card=True)
             segs, durs = [seg], [T]
         else:
             items = sc["items"]
+            if args.aspect == "9:16" and sc.get("items_916"):
+                items = sc["items_916"]
             caps: list[float] = []
             for it in items:
                 e = index[it["ref"]]
                 caps.append(ffprobe_duration(os.path.join(ROOT, e["path"])) * 1.95 if e["type"] == "VIDEO" else 9e9)
             di = allocate(T, items, caps)
+            offset = 0.0
+            n_items = len(items)
             for k, (it, d) in enumerate(zip(items, di)):
-                e = index[it["ref"]]
-                src = os.path.join(ROOT, e["path"])
-                seg = os.path.join(sdir, f"s{tl['i']:02d}_{k:02d}.mp4")
-                if e["type"] == "VIDEO":
-                    render_video_seg(src, seg, d)
-                else:
-                    kb = it.get("kb") or KB_CYCLE[kb_count % len(KB_CYCLE)]
-                    kb_count += 1
-                    render_image_seg(src, seg, d, kb)
-                segs.append(seg)
-                durs.append(d)
+                if it.get("quote"):
+                    qs = tl["start"] + offset + (0.20 if k == 0 else XFADE * 0.6)
+                    qe = tl["start"] + offset + d - (0.20 if k == n_items - 1 else XFADE * 0.6)
+                    if qe - qs > 0.8:
+                        tl["quotes"].append((qs, qe, str(it["quote"])))
+                if not reuse:
+                    e = index[it["ref"]]
+                    src = os.path.join(ROOT, e["path"])
+                    seg = os.path.join(sdir, f"s{tl['i']:02d}_{k:02d}.mp4")
+                    if e["type"] == "VIDEO":
+                        render_video_seg(src, seg, d, fit=args.fit)
+                    else:
+                        kb = it.get("kb") or KB_CYCLE[kb_count % len(KB_CYCLE)]
+                        kb_count += 1
+                        if args.fit == "blur":
+                            pad = os.path.join(pads_dir, f"s{tl['i']:02d}_{k:02d}.png")
+                            _make_blur_pad_image(src, pad)
+                            render_image_seg(pad, seg, d, kb)
+                        else:
+                            render_image_seg(src, seg, d, kb)
+                    segs.append(seg)
+                    durs.append(d)
+                offset += d - XFADE
+            if reuse:
+                continue
         scene_mp4 = os.path.join(build_dir, "scenes", f"s{tl['i']:02d}.mp4")
         if sc["type"] == "media":
             render_scene(segs, durs, T, scene_mp4, 0.20, 0.25)
@@ -709,7 +890,7 @@ def main() -> None:
 
     # ---- 字幕 + 背景音乐
     print("[5/6] subtitles + bgm")
-    make_ass(timeline, os.path.join(build_dir, "subs.ass"), total)
+    make_ass(timeline, os.path.join(build_dir, "subs.ass"), total, story.get("subtitle"))
     bgm = os.path.join(build_dir, "bgm.wav")
     bgm_cmd = [sys.executable, os.path.join(ROOT, "scripts", "make_bgm.py"), "--duration", f"{total:.2f}", "--out", bgm]
     music = story.get("music") or {}
@@ -719,6 +900,8 @@ def main() -> None:
         bgm_cmd += ["--bpm", str(float(music["bpm"]))]
     if "brightness" in music:
         bgm_cmd += ["--brightness", str(float(music["brightness"]))]
+    if "style" in music:
+        bgm_cmd += ["--style", str(music["style"])]
     run(bgm_cmd)
 
     # ---- 最终合成

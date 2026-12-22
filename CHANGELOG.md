@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.5.0
+
+### 新增
+
+- **对白转写（可选）**：`scripts/transcribe.py` —— 本地 Whisper（`faster-whisper`，可选依赖）转写当天视频片段 → `data/<date>/dialogue.json`；分镜 item 可写 `"quote": "..."`，渲染时显示为强调色引用卡
+- **可编辑工程导出**：`scripts/export_editable.py` —— 成片后导出 `output/<date>/editable/`：`subtitles.srt`、`shotlist.json` / `shotlist.md`、`timeline.edl`（CMX3600）
+- **非 Looki 素材源**：`scripts/import_folder.py --dir <文件夹> --date <日期>` —— 任意本地照片/视频文件夹 → manifest + preview index，之后照常分析/分镜/渲染/写日记
+- **字幕样式可配置**：`storyboard.json` 的 `"subtitle"`：`size` / `color` / `outline` / `margin_v` / `box`（底框字幕）/ `show_label`（隐藏角标）
+- **竖屏专属镜头**：media 场景可选 `"items_916"`，`--aspect 9:16` 时优先使用
+- **虚化留白**：`--fit blur` —— 素材比例不符时用虚化背景 + 完整画面，而不是裁切铺满
+- **配乐风格**：`music.style`: `ambient`（默认）/ `piano` / `lofi`（`make_bgm.py --style`）
+- **本地 TTS 后端**：`--tts auto|edge|sapi|piper`（`--piper-model voice.onnx` 或 `LOOKI_PIPER_MODEL`）—— Piper 离线合成
+- **多日全量时间线**：`make_recap.py --mode full`（范围内所有时刻按时间顺序全量剪，长版 vlog）
+- **英文 demo**：`make_demo.py --lang en`（默认，`docs/demo.gif|mp4`）/ `--lang zh`（`docs/demo.zh.gif|mp4`）
+- 文档：`docs/privacy`、`docs/roadmap`、`CONTRIBUTING` 双语；新增 `docs/scheduled-run(.zh-CN).md`（cron / Windows 任务计划程序）；`skills/looki-daily-vlog/SKILL.md` 改为英文默认，中文版 `SKILL.zh-CN.md`
+
 ## v0.4.2
 
 ### 文档
