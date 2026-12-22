@@ -50,6 +50,7 @@ jobs:
           python scripts/make_diary.py --help > /dev/null
           python scripts/make_bgm.py --help > /dev/null
           python scripts/make_demo.py --help > /dev/null
+          python scripts/make_recap.py --help > /dev/null
         shell: bash
 
       - name: Run unit tests
